@@ -7,6 +7,18 @@
 -- ---------- Yardımcılar ----------
 create extension if not exists "pgcrypto";
 
+-- Arama (trigram) indeksleri için: members_username_trgm_idx, games_name_idx
+do $$
+begin
+  if not exists (select 1 from pg_extension where extname = 'pg_trgm') then
+    begin
+      create extension pg_trgm with schema extensions;
+    exception when others then
+      create extension pg_trgm;
+    end;
+  end if;
+end $$;
+
 create or replace function set_updated_at()
 returns trigger language plpgsql as $$
 begin
