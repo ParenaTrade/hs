@@ -1,0 +1,254 @@
+@import "tailwindcss";
+
+/* Inter — lokal (Google Fonts erişimi gerektirmez) */
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/inter/latin-ext-400.css";
+@import "@fontsource/inter/latin-ext-500.css";
+@import "@fontsource/inter/latin-ext-600.css";
+@import "@fontsource/inter/latin-ext-700.css";
+
+/* Roboto — oyuncu ön yüz (betkom tarzı) */
+@import "@fontsource/roboto/400.css";
+@import "@fontsource/roboto/500.css";
+@import "@fontsource/roboto/700.css";
+@import "@fontsource/roboto/900.css";
+@import "@fontsource/roboto/latin-ext-400.css";
+@import "@fontsource/roboto/latin-ext-500.css";
+@import "@fontsource/roboto/latin-ext-700.css";
+@import "@fontsource/roboto/latin-ext-900.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================
+   Heraklesbet Backoffice — Design Tokens (light)
+   Kaynak: backoffice.lacostebet.com analizi (orijinal referans)
+   ============================================================ */
+:root {
+  --canvas: #f5f7f9;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --sunken: #eff2f5;
+
+  --fg: #0f171f;
+  --fg-secondary: #303942;
+  --fg-muted: #555f69;
+  --fg-subtle: #717880;
+  --fg-faint: #999fa6;
+
+  --line: #e2e5e8;
+  --line-strong: #c9ced4;
+
+  --fill-1: #0f171f09;
+  --fill-2: #0f171f0f;
+  --fill-3: #0f171f1a;
+  --overlay: #050c1380;
+
+  --primary: #007f4a;
+  --primary-hover: #006a3f;
+  --primary-fg: #ffffff;
+  --primary-soft: #007f4a1a;
+  --primary-ring: #007f4a59;
+
+  --success: #008c45;
+  --success-soft: #008c451f;
+  --warning: #cf7b00;
+  --warning-soft: #cf7b0024;
+  --danger: #d4212d;
+  --danger-soft: #d4212d1a;
+  --info: #0077cd;
+  --info-soft: #0077cd1f;
+
+  --sidebar: #081711;
+  --sidebar-2: #11241c;
+  --sidebar-active: #ffffff14;
+  --sidebar-fg: #e9f1ed;
+  --sidebar-fg-muted: #94a39b;
+  --sidebar-line: #ffffff14;
+
+  --chart-1: #008951;
+  --chart-2: #cf4040;
+  --chart-3: #1a83db;
+  --chart-4: #da8a00;
+  --chart-5: #9260da;
+  --chart-6: #00a3aa;
+
+  --shadow-xs: 0 1px 2px #0f171f0d;
+  --shadow-sm: 0 1px 2px #0f171f0d, 0 1px 3px #0f171f12;
+  --shadow-md: 0 4px 12px #0f171f14, 0 2px 4px #0f171f0a;
+  --shadow-lg: 0 20px 48px #0f171f29, 0 6px 14px #0f171f0f;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
+.dark {
+  --canvas: #0c1116;
+  --surface: #131a20;
+  --surface-2: #171f26;
+  --sunken: #0a0f13;
+
+  --fg: #e8ecef;
+  --fg-secondary: #cdd4da;
+  --fg-muted: #98a2ab;
+  --fg-subtle: #7b858e;
+  --fg-faint: #5c656d;
+
+  --line: #232b31;
+  --line-strong: #333c44;
+
+  --fill-1: #ffffff09;
+  --fill-2: #ffffff0f;
+  --fill-3: #ffffff1a;
+  --overlay: #000000a6;
+
+  --primary: #00a35e;
+  --primary-hover: #008a50;
+  --primary-soft: #00a35e24;
+  --primary-ring: #00a35e59;
+
+  --success: #17b05f;
+  --warning: #e59324;
+  --danger: #f04a55;
+  --info: #2b95e8;
+
+  --shadow-xs: 0 1px 2px #00000040;
+  --shadow-sm: 0 1px 2px #00000040, 0 1px 3px #00000033;
+  --shadow-md: 0 4px 12px #0000004d, 0 2px 4px #00000033;
+  --shadow-lg: 0 20px 48px #00000080, 0 6px 14px #0000004d;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-sunken: var(--sunken);
+
+  --color-fg: var(--fg);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-faint: var(--fg-faint);
+
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-fill-1: var(--fill-1);
+  --color-fill-2: var(--fill-2);
+  --color-fill-3: var(--fill-3);
+  --color-overlay: var(--overlay);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-ring: var(--primary-ring);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-2: var(--sidebar-2);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --color-sidebar-fg-muted: var(--sidebar-fg-muted);
+  --color-sidebar-line: var(--sidebar-line);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+}
+
+body {
+  background: var(--canvas);
+  color: var(--fg);
+  font-family: var(--font-sans);
+}
+
+/* Katmanlı gölgeler için yardımcı sınıf */
+.shadow-card {
+  box-shadow: var(--shadow-sm);
+}
+.shadow-pop {
+  box-shadow: var(--shadow-md);
+}
+.shadow-modal {
+  box-shadow: var(--shadow-lg);
+}
+
+/* İnce kaydırma çubuğu */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ============================================================
+   Oyuncu ön yüz (betkom tarzı) — pf token'ları
+   ============================================================ */
+:root {
+  --pf-bg: #181a1b;
+  --pf-bg-deep: #121517;
+  --pf-bg-deeper: #090b0c;
+  --pf-surface: #232b2f;
+  --pf-surface-2: #1b2124;
+  --pf-line: #2c353a;
+  --pf-fg: #ffffff;
+  --pf-fg-muted: #b9b4b4;
+  --pf-fg-dim: #959595;
+  --pf-accent: #1fe1ff;
+  --pf-accent-2: #37e1ff;
+  --pf-yellow: #fbc823;
+  --pf-green: #6adca5;
+  --pf-btn-dark: #313135;
+  --font-pf: "Roboto", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Kayan duyuru / kazanç şeritleri */
+@keyframes pf-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.pf-marquee {
+  display: inline-flex;
+  min-width: 200%;
+  animation: pf-marquee 30s linear infinite;
+}
+.pf-marquee-fast {
+  animation-duration: 18s;
+}
+.pf-marquee:hover {
+  animation-play-state: paused;
+}
