@@ -1,0 +1,67 @@
+// Heraklesbet ön yüzü — etiket → rota eşlemesi.
+// Anasayfa kartları, alt bilgi linkleri, menü öğeleri ve alt bardaki
+// butonlar bu haritayla gerçek sayfalara yönlendirilir.
+// "http" ile başlayan değerler yeni sekmede açılır (örn. Telegram).
+
+export const LABEL_ROUTES: Record<string, string> = {
+  /* Üst bar / alt bilgi */
+  Hakkımızda: "/front/about",
+  "Bayilik Sistemi": "/front/affiliate",
+  Bayilik: "/front/affiliate",
+  Affiliate: "/front/affiliate",
+  "İletişim Kanallarımız": "/front/contact",
+  İletişim: "/front/contact",
+  Turnuvalar: "/front/tournaments",
+  SSS: "/front/faq",
+
+  /* Bahis bölümleri */
+  "Spor Bahisleri": "/front/sports",
+  "Canlı Bahisler": "/front/live",
+  "Canlı Bahis": "/front/live",
+  "Özel Oranlar": "/front/prelive",
+  "Özel Oran": "/front/prelive",
+  Kiron: "/front/virtual",
+  "Sanal Süper Lig": "/front/prelive",
+  "Sanal Bahis": "/front/virtual",
+  Sanal: "/front/virtual",
+  "E-Spor": "/front/espor",
+  Tombala: "/front/tombala",
+
+  /* Casino bölümleri */
+  "Slot Casino": "/front/slot",
+  "Canlı Casino": "/front/live-casino",
+  "Diğer Oyunlar": "/front/other",
+  Tapking: "/front/tapking",
+  "Herakles.İO": "/front/io",
+  "Herakles.IO": "/front/io",
+  "Herakles Manager": "/front/manager",
+  Manager: "/front/manager",
+
+  /* Kartlar / aksiyonlar */
+  Sponsorluk: "/front/sponsor",
+  "Dikkat!": "https://t.me/heraklesbetadres",
+  "Üyelik Oluştur": "/front/login?mode=register",
+  "Arkadaşını Getir": "/front/referral",
+  "V.I.P": "/front/vip",
+  "V.I.P.": "/front/vip",
+  Promosyonlar: "/front/promotions",
+  Bildirimler: "/front/notifications",
+  "Mobil Uygulama": "/front/app",
+  "Mobil Uygulamalar": "/front/app",
+
+  /* Yasal / bilgi sayfaları */
+  "Lisans ve Güvenlik": "/front/license",
+  "Sorumlu Oyun": "/front/responsible",
+  "Kullanım Şartları": "/front/terms",
+  "Gizlilik Politikası": "/front/privacy",
+};
+
+/** Etiketten rota üretir; eşleşme yoksa null. */
+export function routeForLabel(label: string): string | null {
+  return LABEL_ROUTES[label.trim()] ?? null;
+}
+
+/** Dış bağlantı mı? (http/https) */
+export function isExternalRoute(route: string): boolean {
+  return /^https?:\/\//i.test(route);
+}
