@@ -51,10 +51,9 @@ export function Wordmark({ className = "text-xl" }: { className?: string }) {
           style={{ height: "2.3em", mixBlendMode: "screen" }}
         >
           {isDefaultVideo ? (
-            <>
-              <source src="/heraklesbet/logo.webm" type="video/webm" />
-              <source src="/heraklesbet/logo.mp4" type="video/mp4" />
-            </>
+            // Varsayılan logo: siyah zeminli MP4. `mix-blend-mode: screen`
+            // siyahı sayfa zeminine karıştırır → şeffaf görünüm.
+            <source src="/heraklesbet/logo.mp4" type="video/mp4" />
           ) : (
             <source src={logo} type={isWebm ? "video/webm" : "video/mp4"} />
           )}
