@@ -753,12 +753,12 @@ function InfoPagesTab() {
     <div className="space-y-4">
       <SettingsCard
         title="Hakkımızda Sayfaları"
-        description="/front/about sayfasındaki alt menü ve /front/info/[slug] sayfaları — başlık ve gövde metni buradan düzenlenir."
+        description="/front/info/[slug] Hakkımızda sayfaları — başlık ve gövde metni buradan düzenlenir. Ön yüzde üst menüdeki Hakkımızda bağlantısı bu sayfalara gider."
         action={
           <div className="flex items-center gap-2">
             <Badge tone="primary">{pages.length} sayfa</Badge>
             <a
-              href="/front/about"
+              href="/front/info/hakkimizda"
               target="_blank"
               rel="noreferrer"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"

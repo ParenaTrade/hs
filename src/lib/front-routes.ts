@@ -5,7 +5,7 @@
 
 export const LABEL_ROUTES: Record<string, string> = {
   /* Üst bar / alt bilgi */
-  Hakkımızda: "/front/about",
+  Hakkımızda: "/front/info/lisans-ve-yasal-bilgiler",
   "Bayilik Sistemi": "/front/affiliate",
   Bayilik: "/front/affiliate",
   Affiliate: "/front/affiliate",

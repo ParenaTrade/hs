@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, Play } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Copy, Play } from "lucide-react";
 import {
   BINGO_ROOMS,
   CASINO_TABLES,
@@ -24,7 +24,6 @@ import {
   VIRTUAL_GAMES,
   type FrontSection,
 } from "@/lib/front-sections";
-import { INFO_PAGE_SLUGS } from "@/lib/info-pages";
 import { usePlayGate } from "@/hooks/use-member-session";
 import { useFront, type SlipItem } from "../shell";
 
@@ -76,34 +75,8 @@ export function SectionBody({ section }: { section: FrontSection }) {
       {section.kind === "promo" && <PromoBlock />}
       {section.kind === "minigames" && <MinigamesBlock />}
       {section.kind === "manager" && <ManagerBlock section={section} />}
-      {section.kind === "info" && (
-        <>
-          {section.slug === "about" && <InfoPagesNav />}
-          <InfoBlock section={section} />
-        </>
-      )}
+      {section.kind === "info" && <InfoBlock section={section} />}
     </>
-  );
-}
-
-/** Hakkımızda alt sayfa menüsü — /front/info/[slug]. */
-function InfoPagesNav() {
-  return (
-    <section className="rounded-xl border border-[#1c3a5e] bg-[#0d2142] p-4">
-      <h2 className="mb-3 text-[15px] font-bold text-[#e8b84b]">Hakkımızda Alt Sayfaları</h2>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {INFO_PAGE_SLUGS.map((p) => (
-          <Link
-            key={p.slug}
-            href={`/front/info/${p.slug}`}
-            className="group flex items-center justify-between gap-2 rounded-lg border border-[#1c3a5e] bg-[#0a1a30] px-3.5 py-3 text-[13.5px] text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
-          >
-            <span className="truncate">{p.title}</span>
-            <ChevronRight className="size-4 shrink-0 text-[#33e0f2] transition-transform group-hover:translate-x-0.5" />
-          </Link>
-        ))}
-      </div>
-    </section>
   );
 }
 

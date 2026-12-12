@@ -50,7 +50,7 @@ export function InfoPageView({ slug }: { slug: string }) {
             Ana Sayfa
           </Link>
           <span>/</span>
-          <Link href="/front/about" className="transition-colors hover:text-[#33e0f2]">
+          <Link href="/front/info/hakkimizda" className="transition-colors hover:text-[#33e0f2]">
             Hakkımızda
           </Link>
           <span>/</span>
@@ -89,7 +89,7 @@ export function InfoPageView({ slug }: { slug: string }) {
             <MessageCircle className="size-3.5" /> SSS
           </Link>
           <Link
-            href="/front/about"
+            href="/front/info/hakkimizda"
             className="inline-flex h-9 items-center gap-1.5 rounded-[5px] px-3.5 text-[13px] text-[#7e97bd] transition-colors hover:text-white"
           >
             <ArrowLeft className="size-3.5" /> Hakkımızda'ya dön
