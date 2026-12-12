@@ -39,11 +39,20 @@ export async function POST(req: Request) {
   const orParts = [`username.eq.${identifier}`, `email.eq.${identifier}`];
   if (/^05\d{9}$/.test(phone)) orParts.push(`phone.eq.${phone}`);
 
-  const { data: member } = await db
+  const { data: member, error: findError } = await db
     .from("members")
     .select("id, username, password_hash, status, phone_verified, verification")
     .or(orParts.join(","))
     .maybeSingle();
+
+  if (findError) {
+    // Anahtar/URL hatalıysa sessizce 401 vermek yanıltıcı olur.
+    console.error("[login] select error:", findError);
+    return NextResponse.json(
+      { error: "Giriş sırasında sunucu hatası oluştu.", code: findError.code ?? "unknown" },
+      { status: 500 },
+    );
+  }
 
   if (!member || !verifyMemberPassword(password, member.password_hash)) {
     return err("Kullanıcı adı veya şifre hatalı.", 401);

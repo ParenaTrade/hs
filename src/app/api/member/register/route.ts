@@ -136,7 +136,11 @@ export async function POST(req: Request) {
     if (msg.includes("email")) return err("Bu e-posta adresi zaten kayıtlı.", 409);
     if (msg.includes("phone")) return err("Bu telefon numarası zaten kayıtlı.", 409);
     console.error("[register] insert error:", insertError);
-    return err("Kayıt oluşturulamadı, tekrar deneyin.", 500);
+    // Tanı için Postgres/PostgREST kodu döndür (sır veya ham veri yok).
+    return NextResponse.json(
+      { error: "Kayıt oluşturulamadı, tekrar deneyin.", code: insertError?.code ?? "unknown" },
+      { status: 500 },
+    );
   }
 
   // ── SMS doğrulama kodu üret ─────────────────────────────────────

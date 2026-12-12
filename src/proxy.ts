@@ -19,6 +19,7 @@ export function proxy(request: NextRequest) {
   const isPublic =
     pathname.startsWith("/login") ||
     pathname.startsWith("/api/auth") ||
+    pathname.startsWith("/api/diag") ||
     // Oyuncu (üye) uçları — kayıt, giriş, SMS doğrulama
     pathname.startsWith("/api/member") ||
     pathname.startsWith("/_next") ||
