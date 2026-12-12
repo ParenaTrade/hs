@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Wordmark } from "@/components/wordmark";
+import { useMemberSession } from "@/hooks/use-member-session";
 
 type Mode = "login" | "register" | "reset" | "verify";
 type RegStep = 1 | 2 | 3;
@@ -106,6 +107,13 @@ export function LoginView() {
     setErrors({});
     setNotice(null);
   }, [mode]);
+
+  // Girişli üye tekrar giriş sayfasına gelirse doğrudan panele yönlendir.
+  const session = useMemberSession();
+  useEffect(() => {
+    if (mode !== "login") return;
+    if (!session.loading && session.authed) router.replace("/front/panel");
+  }, [mode, session.loading, session.authed, router]);
 
   // Mod değişince kayıt adımını başa al
   useEffect(() => {

@@ -65,6 +65,25 @@ const labelCls = "mb-1.5 block text-[13px] font-medium text-[#9db4d4]";
 const money = (n: number) =>
   new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(n || 0);
 
+interface Grant {
+  id: string;
+  source: string;
+  amount: number;
+  balance: number;
+  turnsUsed: number;
+  status: string;
+  grantedAt: string;
+}
+
+const grantLabel = (source: string) =>
+  source === "trial"
+    ? "Deneme Bonusu"
+    : source === "code"
+      ? "Freespin"
+      : source === "promotion"
+        ? "Bonus Kodu"
+        : "Manuel Bonus";
+
 export function PanelView() {
   const router = useRouter();
   const [member, setMember] = useState<MemberProfile | null>(null);
@@ -228,12 +247,19 @@ function OverviewTab({
   setBusy: (b: boolean) => void;
   busy: boolean;
 }) {
-  const quick = [
-    { label: "Spor Bahsi", icon: Zap, msg: "Spor bahis sayfasına gidiliyor…" },
-    { label: "Canlı Oyun", icon: Spade, msg: "Canlı casino sayfasına gidiliyor…" },
+  const quick: { label: string; icon: typeof Zap; msg?: string; href?: string }[] = [
+    { label: "Spor Bahsi", icon: Zap, href: "/front/sports", msg: "Spor bahis sayfasına gidiliyor…" },
+    {
+      label: "Canlı Oyun",
+      icon: Spade,
+      href: "/front/live-casino",
+      msg: "Canlı casino sayfasına gidiliyor…",
+    },
     { label: "Deneme Bonusu", icon: Gift, msg: "Deneme bonusu talebiniz alındı." },
-    { label: "Slot Oyunları", icon: Coins, msg: "Slot casino sayfasına gidiliyor…" },
+    { label: "Slot Oyunları", icon: Coins, href: "/front/slot", msg: "Slot casino sayfasına gidiliyor…" },
   ];
+
+  const router = useRouter();
 
   async function claimTrial() {
     setBusy(true);
@@ -260,7 +286,17 @@ function OverviewTab({
           <button
             key={q.label}
             type="button"
-            onClick={() => (q.label === "Deneme Bonusu" ? void claimTrial() : notify(q.msg))}
+            onClick={() => {
+              if (q.label === "Deneme Bonusu") {
+                void claimTrial();
+                return;
+              }
+              if (q.href) {
+                router.push(q.href);
+                return;
+              }
+              notify(q.msg ?? "Hazırlanıyor…");
+            }}
             disabled={busy && q.label === "Deneme Bonusu"}
             className="flex flex-col items-start gap-2 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4 text-left transition-colors hover:border-[#33e0f2] disabled:opacity-60"
           >
@@ -469,6 +505,26 @@ function BonusTab({
 }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [grants, setGrants] = useState<Grant[]>([]);
+  const [total, setTotal] = useState(0);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/member/bonus", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.ok) {
+        setGrants(Array.isArray(data.grants) ? data.grants : []);
+        setTotal(Number(data.total ?? 0));
+      }
+    } catch {
+      /* çevrimdışı — liste boş kalır */
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function submit(action: "code" | "freespin") {
     if (action === "code" && !code.trim()) return notify("Bonus kodu girin.");
@@ -484,6 +540,7 @@ function BonusTab({
       if (res.ok) {
         setCode("");
         onRefresh();
+        void load();
       }
     } catch {
       notify("Bağlantı hatası, tekrar deneyin.");
@@ -494,7 +551,49 @@ function BonusTab({
 
   return (
     <div className="max-w-md space-y-4">
-      <h2 className="text-[15px] font-bold text-[#e8b84b]">Bonus & Freespin</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-[15px] font-bold text-[#e8b84b]">Bonus &amp; Freespin</h2>
+        <span className="rounded-lg bg-[#e8b84b]/15 px-2.5 py-1 text-[13px] font-black text-[#e8b84b]">
+          Bonus bakiyesi: {money(total)}
+        </span>
+      </div>
+
+      {/* Aktif bonus kayıtları */}
+      <div className="space-y-2 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4">
+        <p className="text-sm font-bold">Aktif Bonuslar</p>
+        {grants.length === 0 ? (
+          <p className="text-[12.5px] text-[#7e97bd]">Henüz tanımlı bonusunuz yok.</p>
+        ) : (
+          grants.map((g) => (
+            <div
+              key={g.id}
+              className="flex items-center justify-between gap-3 rounded-lg border border-[#1c3a5e] bg-[#0d2142] px-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-bold">{grantLabel(g.source)}</p>
+                <p className="text-[11.5px] text-[#7e97bd]">
+                  {new Date(g.grantedAt).toLocaleString("tr-TR")}
+                  {g.source === "code" ? ` · ${g.turnsUsed} tur` : ""}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="text-[13px] font-black text-[#33e0f2]">
+                  {g.source === "code" ? "50 FS" : money(g.balance)}
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                    g.status === "active"
+                      ? "bg-[#4ade80]/15 text-[#4ade80]"
+                      : "bg-[#7e97bd]/15 text-[#9db4d4]"
+                  }`}
+                >
+                  {g.status === "active" ? "Aktif" : g.status}
+                </span>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
 
       <div className="space-y-3 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4">
         <div>
@@ -504,7 +603,7 @@ function BonusTab({
             type="text"
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="Örn. HOSGELDIN100"
+            placeholder="Örn. WELCOME500"
             className={inputCls}
           />
         </div>

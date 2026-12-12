@@ -61,28 +61,70 @@ export async function POST(req: Request) {
     const code = (body.code ?? "").trim();
     if (!code) return err("Bonus kodu girin.");
 
-    const { data: promo } = await db
-      .from("promotions")
-      .select("id, title, active")
+    // 1) bonus_codes tablosu (aktif kod)
+    const { data: bc } = await db
+      .from("bonus_codes")
+      .select("id, name, promotion_id, bonus_amount, active")
       .eq("active", true)
-      .or(`title.ilike.%${code}%,slug.eq.${code.toLowerCase()}`)
+      .ilike("code", code)
       .maybeSingle();
 
-    if (!promo) return err("Geçersiz veya süresi dolmuş bonus kodu.", 404);
+    // 2) promotions tablosu (kod = promotions.code)
+    let promotionId: string | null = null;
+    let bonusCodeId: string | null = null;
+    let title = "";
+    let amount = 500;
+
+    if (bc) {
+      bonusCodeId = bc.id;
+      promotionId = bc.promotion_id ?? null;
+      title = bc.name ?? "Bonus";
+      amount = Number(bc.bonus_amount ?? 500);
+    } else {
+      const { data: promo } = await db
+        .from("promotions")
+        .select("id, name, active")
+        .eq("active", true)
+        .ilike("code", code)
+        .maybeSingle();
+      if (promo) {
+        promotionId = promo.id;
+        title = promo.name ?? "Bonus";
+      }
+    }
+
+    if (!bonusCodeId && !promotionId) {
+      return err("Geçersiz bonus kodu. Kodu kontrol edip tekrar deneyin.", 404);
+    }
+
+    // Aynı kod / promosyon ikinci kez kullanılamaz
+    let usedQ = db
+      .from("bonus_grants")
+      .select("id")
+      .eq("member_id", member.id)
+      .eq("source", "promotion")
+      .limit(1);
+    if (bonusCodeId) usedQ = usedQ.eq("bonus_code_id", bonusCodeId);
+    else if (promotionId) usedQ = usedQ.eq("promotion_id", promotionId);
+    const { data: used } = await usedQ;
+    if (used && used.length > 0) {
+      return err("Bu bonus kodunu zaten kullandınız.", 409);
+    }
 
     const { error } = await db.from("bonus_grants").insert({
       member_id: member.id,
-      promotion_id: promo.id,
+      promotion_id: promotionId,
+      bonus_code_id: bonusCodeId,
       source: "promotion",
-      granted_amount: 500,
-      balance: 500,
+      granted_amount: amount,
+      balance: amount,
       status: "active",
     });
     if (error) {
       console.error("[bonus] code insert:", error);
       return err("Bonus tanımlanamadı, tekrar deneyin.", 500);
     }
-    return NextResponse.json({ ok: true, message: `${promo.title} bonusu hesabınıza tanımlandı.` });
+    return NextResponse.json({ ok: true, message: `${title} bonusu hesabınıza tanımlandı.` });
   }
 
   /* ── Freespin ─────────────────────────────────────────────── */
@@ -114,4 +156,43 @@ export async function POST(req: Request) {
   }
 
   return err("Geçersiz işlem.");
+}
+
+/** GET /api/member/bonus — aktif bonus/freespin kayıtları */
+export async function GET() {
+  const member = await getCurrentMember();
+  if (!member) return err("Oturum bulunamadı.", 401);
+
+  const db = createServiceClient();
+  if (!db) return err("Sunucu yapılandırması eksik.", 500);
+
+  const { data, error } = await db
+    .from("bonus_grants")
+    .select(
+      "id, source, granted_amount, balance, turns_used, status, granted_at, promotion_id, bonus_code_id"
+    )
+    .eq("member_id", member.id)
+    .order("granted_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    console.error("[bonus] list error:", error);
+    return err("Bonus listesi alınamadı.", 500);
+  }
+
+  const grants = (data ?? []).map((g) => ({
+    id: g.id,
+    source: g.source,
+    amount: Number(g.granted_amount ?? 0),
+    balance: Number(g.balance ?? 0),
+    turnsUsed: Number(g.turns_used ?? 0),
+    status: g.status,
+    grantedAt: g.granted_at,
+  }));
+
+  const total = grants
+    .filter((g) => g.status === "active")
+    .reduce((sum, g) => sum + g.balance, 0);
+
+  return NextResponse.json({ ok: true, grants, total });
 }

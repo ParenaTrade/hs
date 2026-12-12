@@ -19,18 +19,21 @@ import {
   Headphones,
   KeyRound,
   LogIn,
+  LogOut,
   Search,
   Spade,
   Ticket,
   Timer,
   Trophy,
   Tv,
+  User,
   UserPlus,
   X,
   Zap,
   Rocket,
   Star,
 } from "lucide-react";
+import { useMemberSession } from "@/hooks/use-member-session";
 import { ICON_MAP, useFrontContent } from "@/lib/front-content";
 import { routeForLabel } from "@/lib/front-routes";
 import { Wordmark } from "@/components/wordmark";
@@ -139,6 +142,22 @@ export function FrontShell({ children }: { children: ReactNode }) {
   const goLogin = (mode?: string) =>
     router.push(mode ? `/front/login?mode=${mode}` : "/front/login");
 
+  // Üye oturumu — üst bar ve alt bar girişli durumu gösterir.
+  const session = useMemberSession();
+  const member = session.member;
+  const authed = session.authed;
+
+  const logoutMember = async () => {
+    try {
+      await fetch("/api/member/logout", { method: "POST" });
+    } catch {
+      /* çevrimdışı — yine de yerel olarak çıkılır */
+    }
+    session.refresh();
+    notify("Çıkış yapıldı.");
+    router.push("/front");
+  };
+
   const addSlip = (item: SlipItem) => setSlip((s) => [...s, item]);
   const clearSlip = () => setSlip([]);
 
@@ -227,20 +246,46 @@ export function FrontShell({ children }: { children: ReactNode }) {
               >
                 <Search className="size-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => goLogin()}
-                className="ml-1 h-7 rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3.5 font-medium text-white transition-colors hover:bg-[#1d4273]"
-              >
-                Giriş Yap
-              </button>
-              <button
-                type="button"
-                onClick={() => goLogin("register")}
-                className="h-7 rounded-[5px] bg-[#e8b84b] px-3.5 font-bold text-[#061224] transition-colors hover:bg-[#f2c966]"
-              >
-                Kayıt Ol
-              </button>
+              {!session.loading && !authed && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => goLogin()}
+                    className="ml-1 h-7 rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3.5 font-medium text-white transition-colors hover:bg-[#1d4273]"
+                  >
+                    Giriş Yap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goLogin("register")}
+                    className="h-7 rounded-[5px] bg-[#e8b84b] px-3.5 font-bold text-[#061224] transition-colors hover:bg-[#f2c966]"
+                  >
+                    Kayıt Ol
+                  </button>
+                </>
+              )}
+
+              {authed && member && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => go("/front/panel")}
+                    className="ml-1 flex h-7 items-center gap-1.5 rounded-[5px] border border-[#33e0f2]/40 bg-[#33e0f2]/10 px-3 text-[12.5px] font-bold text-[#33e0f2] transition-colors hover:bg-[#33e0f2]/20"
+                  >
+                    <User className="size-3.5" /> {member.username}
+                  </button>
+                  <span className="rounded-[5px] bg-[#e8b84b]/15 px-2.5 py-1 text-[12.5px] font-black text-[#e8b84b]">
+                    ₺{member.balance.toLocaleString("tr-TR", { minimumFractionDigits: 2 })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void logoutMember()}
+                    className="flex h-7 items-center gap-1.5 rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3 text-[12.5px] font-medium text-white transition-colors hover:border-[#f87171] hover:text-[#f87171]"
+                  >
+                    <LogOut className="size-3.5" /> Çıkış
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -590,30 +635,64 @@ export function FrontShell({ children }: { children: ReactNode }) {
         {/* 7 · Alt sabit bar */}
         <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-[#1c3a5e] bg-[#0c2040]/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-[1240px] items-center justify-around px-2 text-[11px] text-[#9db4d4]">
-            <BottomBtn icon={LogIn} label="Giriş Yap" onClick={() => goLogin()} />
-            <BottomBtn icon={Gamepad2} label="Manager" onClick={() => go("/front/manager")} />
-            <BottomBtn icon={UserPlus} label="Kayıt Ol !" accent onClick={() => goLogin("register")} />
-            <BottomBtn icon={KeyRound} label="Şifreni Sıfırla" onClick={() => goLogin("reset")} />
-            <BottomBtn icon={Gift} label="Promosyonlar" onClick={() => go("/front/promotions")} />
-            <BottomBtn
-              icon={Bell}
-              label="Bildirimler"
-              badge={0}
-              onClick={() => go("/front/notifications")}
-            />
-            <BottomBtn
-              icon={Ticket}
-              label="Bahis Slip"
-              badge={slip.length}
-              onClick={() =>
-                notify(
-                  slip.length > 0
-                    ? `${slip.length} seçiminiz kuponunuzda.`
-                    : "Bahis slip'in boş — bir oran seçin."
-                )
-              }
-            />
-            <BottomBtn icon={Headphones} label="Destek" dot onClick={() => setChatOpen(true)} />
+            {(authed
+              ? [
+                  { icon: User, label: "Panelim", onClick: () => go("/front/panel") },
+                  { icon: Gamepad2, label: "Manager", onClick: () => go("/front/manager") },
+                  { icon: Gift, label: "Promosyonlar", onClick: () => go("/front/promotions") },
+                  {
+                    icon: Bell,
+                    label: "Bildirimler",
+                    badge: 0,
+                    onClick: () => go("/front/notifications"),
+                  },
+                  {
+                    icon: Ticket,
+                    label: "Bahis Slip",
+                    badge: slip.length,
+                    onClick: () =>
+                      notify(
+                        slip.length > 0
+                          ? `${slip.length} seçiminiz kuponunuzda.`
+                          : "Bahis slip'in boş — bir oran seçin."
+                      ),
+                  },
+                  { icon: LogOut, label: "Çıkış", onClick: () => void logoutMember() },
+                  { icon: Headphones, label: "Destek", dot: true, onClick: () => setChatOpen(true) },
+                ]
+              : [
+                  { icon: LogIn, label: "Giriş Yap", onClick: () => goLogin() },
+                  { icon: Gamepad2, label: "Manager", onClick: () => go("/front/manager") },
+                  {
+                    icon: UserPlus,
+                    label: "Kayıt Ol !",
+                    accent: true,
+                    onClick: () => goLogin("register"),
+                  },
+                  { icon: KeyRound, label: "Şifreni Sıfırla", onClick: () => goLogin("reset") },
+                  { icon: Gift, label: "Promosyonlar", onClick: () => go("/front/promotions") },
+                  {
+                    icon: Bell,
+                    label: "Bildirimler",
+                    badge: 0,
+                    onClick: () => go("/front/notifications"),
+                  },
+                  {
+                    icon: Ticket,
+                    label: "Bahis Slip",
+                    badge: slip.length,
+                    onClick: () =>
+                      notify(
+                        slip.length > 0
+                          ? `${slip.length} seçiminiz kuponunuzda.`
+                          : "Bahis slip'in boş — bir oran seçin."
+                      ),
+                  },
+                  { icon: Headphones, label: "Destek", dot: true, onClick: () => setChatOpen(true) },
+                ]
+            ).map((it) => (
+              <BottomBtn key={it.label} {...it} />
+            ))}
           </div>
         </nav>
       </div>
