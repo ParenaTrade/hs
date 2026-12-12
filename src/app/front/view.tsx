@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ICON_MAP, useFrontContent } from "@/lib/front-content";
 import { routeForLabel } from "@/lib/front-routes";
+import { useMemberSession } from "@/hooks/use-member-session";
 import { FrontShell, useFront } from "./shell";
 
 /* ── Sabit demo veri ───────────────────────────────────────────────── */
@@ -66,6 +67,26 @@ function FrontHome() {
   const { notify, go } = useFront();
   const [content] = useFrontContent();
   const [slide, setSlide] = useState(0);
+  // Madde 9: Oyun başlatma oturum gerektirir — yoksa giriş sayfasına yönlendir.
+  const { authed: memberAuthed, loading: sessionLoading } = useMemberSession();
+
+  /**
+   * "Hemen Oyna" akışı:
+   * - Oturum yoksa → /front/login
+   * - Oturum varsa → oyunun kendi sayfası
+   */
+  const startGame = (href: string) => {
+    if (sessionLoading) {
+      notify("Oturum kontrol ediliyor…");
+      return;
+    }
+    if (!memberAuthed) {
+      notify("Oyuna başlamak için giriş yapmalısınız.");
+      go("/front/login");
+      return;
+    }
+    go(href);
+  };
 
   const slides = useMemo(
     () => content.slides.filter((s) => s.enabled).sort((a, b) => a.order - b.order),
@@ -251,7 +272,7 @@ function FrontHome() {
                   <div className="text-[15px] font-bold leading-tight">{t.title}</div>
                   <button
                     type="button"
-                    onClick={() => go(t.href)}
+                    onClick={() => startGame(t.href)}
                     className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#33e0f2] px-3 py-1.5 text-[13px] font-bold text-[#061224] transition-colors hover:bg-[#5feaf8]"
                   >
                     Hemen Oyna <ArrowRight className="size-3.5" />

@@ -54,6 +54,18 @@ export const LABEL_ROUTES: Record<string, string> = {
   "Sorumlu Oyun": "/front/responsible",
   "Kullanım Şartları": "/front/terms",
   "Gizlilik Politikası": "/front/privacy",
+
+  /* Hakkımızda alt sayfaları (/front/info/[slug]) */
+  "Lisans ve Yasal Bilgiler": "/front/info/lisans-ve-yasal-bilgiler",
+  "Şikayet ve İtiraz": "/front/info/sikayet-ve-itiraz",
+  "Adil Oyun RNG ve RTP": "/front/info/adil-oyun-rng-rtp",
+  "Neden Heraklesbet?": "/front/info/neden-heraklesbet",
+  "Neden Heraklesbet": "/front/info/neden-heraklesbet",
+  "Para Çekme Kuralları": "/front/info/para-cekme-kurallari",
+  "Genel Bonus Kuralları": "/front/info/genel-bonus-kurallari",
+  "Sorumlu Bahis": "/front/info/sorumlu-bahis",
+  "VIP Üyelik Sistemi": "/front/info/vip-uyelik-sistemi",
+  Ofislerimiz: "/front/info/ofislerimiz",
 };
 
 /** Etiketten rota üretir; eşleşme yoksa null. */

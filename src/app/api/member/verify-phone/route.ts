@@ -1,0 +1,114 @@
+import { NextResponse } from "next/server";
+import { createServiceClient } from "@/lib/supabase";
+import { generateSmsCode, normalizePhone, setMemberSession } from "@/lib/member-auth";
+
+/**
+ * POST /api/member/verify-phone — 3. adım: SMS doğrulama kodunu kontrol eder,
+ * üyeyi `phone_verified=true` yapar ve oturum açar.
+ * Body: { phone, code, memberId? }
+ *
+ * Aynı uç nokta `action: "resend"` ile kodu yeniden üretir (5 dakika sayaç).
+ */
+
+interface Body {
+  phone?: string;
+  code?: string;
+  memberId?: string;
+  action?: "verify" | "resend";
+}
+
+const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+export async function POST(req: Request) {
+  let body: Body;
+  try {
+    body = await req.json();
+  } catch {
+    return err("Geçersiz istek.");
+  }
+
+  const phone = normalizePhone(body.phone ?? "");
+  if (!/^05\d{9}$/.test(phone)) return err("Geçerli bir cep telefonu girin.");
+
+  const db = createServiceClient();
+  if (!db) return err("Sunucu yapılandırması eksik.", 500);
+
+  // Telefona bağlı üyeyi bul
+  const { data: member } = await db
+    .from("members")
+    .select("id, username, status, phone_verified")
+    .eq("phone", phone)
+    .maybeSingle();
+
+  if (!member) return err("Bu telefon numarasına ait üyelik bulunamadı.", 404);
+  if (member.status !== "active") return err("Hesabınız askıya alınmış.", 403);
+
+  /* ── Yeniden gönder ───────────────────────────────────────────── */
+  if (body.action === "resend") {
+    const code = generateSmsCode();
+    const { error } = await db.from("verification_codes").insert({
+      member_id: member.id,
+      contact: phone,
+      code,
+      purpose: "phone_verify",
+      used: false,
+      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    });
+    if (error) return err("Kod gönderilemedi, tekrar deneyin.", 500);
+    return NextResponse.json({ ok: true, devCode: code, expiresIn: 300 });
+  }
+
+  /* ── Kodu doğrula ─────────────────────────────────────────────── */
+  const code = (body.code ?? "").replace(/\D/g, "");
+  if (code.length !== 6) return err("6 haneli doğrulama kodunu girin.");
+
+  const { data: row } = await db
+    .from("verification_codes")
+    .select("id, code, used, expires_at, member_id")
+    .eq("contact", phone)
+    .eq("purpose", "phone_verify")
+    .eq("used", false)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!row) return err("Doğrulama kodu bulunamadı. Yeni kod isteyin.", 404);
+  if (row.code !== code) return err("Doğrulama kodu hatalı.");
+  if (new Date(row.expires_at).getTime() < Date.now())
+    return err("Doğrulama kodunun süresi doldu. Yeni kod isteyin.", 410);
+
+  // Kodu kullanıldı işaretle
+  await db.from("verification_codes").update({ used: true }).eq("id", row.id);
+
+  // Üyeyi doğrula
+  const { error: updErr } = await db
+    .from("members")
+    .update({
+      phone_verified: true,
+      phone_verified_at: new Date().toISOString(),
+      verification: "pending", // KYC belgeleri panelden yüklenecek
+      is_online: true,
+      last_login_at: new Date().toISOString(),
+    })
+    .eq("id", member.id);
+
+  if (updErr) return err("Hesap güncellenemedi, tekrar deneyin.", 500);
+
+  // Aktivasyon kaydı (activity_logs operatör aksiyonları içindir; üye kaydı buraya değil)
+  await db.from("activity_logs").insert({
+    team: "Admin",
+    operator: "system",
+    action: "member.phone_verified",
+    summary: `${member.username} telefonunu doğruladı`,
+    target: member.username,
+  });
+
+  // Oturum aç
+  await setMemberSession({
+    sub: member.id,
+    username: member.username,
+    exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+  });
+
+  return NextResponse.json({ ok: true, username: member.username, next: "panel" });
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Globe, Plus, Trash2, Upload, ExternalLink, Loader2 } from "lucide-react";
+import { ChevronRight, Globe, Plus, Trash2, Upload, ExternalLink, Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Segment } from "@/components/ui/segment";
@@ -16,6 +16,7 @@ import {
   readImageFile,
   saveFrontContent,
   type FrontContent,
+  type FrontInfoPage,
 } from "@/lib/front-content";
 
 interface Slide {
@@ -36,6 +37,7 @@ const INITIAL_SLIDES: Slide[] = [
 
 const TABS = [
   { value: "front", label: "Oyuncu Ana Sayfa (/front)" },
+  { value: "info", label: "Hakkımızda Sayfaları" },
   { value: "home", label: "Anasayfa" },
   { value: "popup", label: "Açılış Pop-up'ları" },
   { value: "matches", label: "Öne Çıkan Maçlar" },
@@ -717,6 +719,120 @@ function FrontTab() {
   );
 }
 
+/** Hakkımızda alt sayfaları (/front/info/[slug]) içerik yönetimi. */
+function InfoPagesTab() {
+  const toast = useToast();
+  const [c, setC] = useState<FrontContent | null>(null);
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    setC(loadFrontContent());
+  }, []);
+
+  if (!c) {
+    return (
+      <SettingsCard title="Hakkımızda Sayfaları" description="İçerik yükleniyor…">
+        <div className="flex items-center gap-2 rounded-lg bg-sunken px-4 py-6 text-[13px] text-fg-muted">
+          <Loader2 className="size-4 animate-spin" /> İçerik yükleniyor…
+        </div>
+      </SettingsCard>
+    );
+  }
+
+  const pages = c.infoPages ?? [];
+
+  const handleSave = () => {
+    const ok = saveFrontContent({ ...c, infoPages: pages, updatedAt: Date.now() });
+    if (!ok) toast.error("Kayıt başarısız: depolama kotası dolu olabilir (görsel çok büyük).");
+  };
+
+  const updatePage = (slug: string, p: Partial<FrontInfoPage>) =>
+    setC({ ...c, infoPages: pages.map((x) => (x.slug === slug ? { ...x, ...p } : x)) });
+
+  return (
+    <div className="space-y-4">
+      <SettingsCard
+        title="Hakkımızda Sayfaları"
+        description="/front/about sayfasındaki alt menü ve /front/info/[slug] sayfaları — başlık ve gövde metni buradan düzenlenir."
+        action={
+          <div className="flex items-center gap-2">
+            <Badge tone="primary">{pages.length} sayfa</Badge>
+            <a
+              href="/front/about"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
+            >
+              <ExternalLink className="size-3.5" /> Ön yüzü görüntüle
+            </a>
+          </div>
+        }
+      >
+        <div className="divide-y divide-line rounded-lg border border-line">
+          {pages.map((p) => {
+            const open = openSlug === p.slug;
+            return (
+              <div key={p.slug}>
+                <div className="flex items-center gap-3 px-3 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setOpenSlug(open ? null : p.slug)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    aria-expanded={open}
+                  >
+                    <ChevronRight
+                      className={`size-4 shrink-0 text-fg-muted transition-transform ${open ? "rotate-90" : ""}`}
+                    />
+                    <span className="truncate text-[13.5px] font-medium text-fg">{p.title}</span>
+                    <span className="shrink-0 truncate text-[12px] text-fg-muted">
+                      /front/info/{p.slug}
+                    </span>
+                  </button>
+                  <Badge tone={p.body.trim() ? "success" : "warning"}>
+                    {p.body.trim() ? "Dolu" : "Boş"}
+                  </Badge>
+                </div>
+
+                {open && (
+                  <div className="space-y-3 border-t border-line bg-sunken/40 px-4 py-4">
+                    <Field label="Sayfa başlığı">
+                      <TextInput value={p.title} onChange={(v) => updatePage(p.slug, { title: v })} />
+                    </Field>
+                    <Field
+                      label="İçerik"
+                      hint="Paragrafları boş satırla ayırın. Ön yüzde başlıklı madde olarak sunulur."
+                    >
+                      <TextArea
+                        value={p.body}
+                        onChange={(v) => updatePage(p.slug, { body: v })}
+                        rows={14}
+                        placeholder="Sayfa metni…"
+                      />
+                    </Field>
+                    <a
+                      href={`/front/info/${p.slug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
+                    >
+                      <ExternalLink className="size-3.5" /> Sayfayı görüntüle
+                    </a>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </SettingsCard>
+
+      <SaveBar
+        note="Kaydedilmemiş değişiklikler var — Kaydet'e basın, /front/info sayfaları güncellensin."
+        onSave={handleSave}
+      />
+    </div>
+  );
+}
+
 export function SiteContentView() {
   const [tab, setTab] = useState("front");
 
@@ -738,6 +854,8 @@ export function SiteContentView() {
 
       {tab === "front" ? (
         <FrontTab />
+      ) : tab === "info" ? (
+        <InfoPagesTab />
       ) : tab === "home" ? (
         <HomeTab />
       ) : (

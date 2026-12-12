@@ -170,7 +170,6 @@ export async function getDeneme(q: DenemeQuery): Promise<DenemeResult> {
   }
 
   const filtered = DEMO.filter((r) => {
-  const filtered = DEMO.filter((r) => {
     if (q.status && q.status !== "all" && r.status !== q.status) return false;
     if (!inRange(r.created_at, q.from, q.to)) return false;
     if (!contains([r.username, r.full_name, r.ip], q.search)) return false;

@@ -32,6 +32,9 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { defaultInfoPages, type FrontInfoPage } from "@/lib/info-pages";
+
+export type { FrontInfoPage };
 
 /* ── Tipler ─────────────────────────────────────────────────────────── */
 
@@ -154,6 +157,8 @@ export interface FrontContent {
   footerAbout: string;
   footerLicense: string;
   footerCols: FrontFooterCol[];
+  /** Hakkımızda alt sayfaları — admin panelinden düzenlenebilir. */
+  infoPages: FrontInfoPage[];
   updatedAt: number | null;
 }
 
@@ -239,6 +244,7 @@ export function defaultFrontContent(): FrontContent {
       },
     ],
     updatedAt: null,
+    infoPages: defaultInfoPages(),
   };
 }
 
@@ -252,7 +258,14 @@ export function loadFrontContent(): FrontContent {
     const raw = window.localStorage.getItem(FRONT_CONTENT_KEY);
     if (!raw) return defaultFrontContent();
     const parsed = JSON.parse(raw) as Partial<FrontContent>;
-    return { ...defaultFrontContent(), ...parsed };
+    const merged: FrontContent = { ...defaultFrontContent(), ...parsed };
+    // Eski kayıtlarda eksik/yeni alt sayfalar varsa varsayılanlarla tamamla.
+    const defaults = defaultInfoPages();
+    const saved = Array.isArray(parsed.infoPages) ? parsed.infoPages : [];
+    merged.infoPages = defaults.map(
+      (d) => saved.find((p) => p && p.slug === d.slug) ?? d,
+    );
+    return merged;
   } catch {
     return defaultFrontContent();
   }

@@ -104,6 +104,7 @@ export async function getLivePlayers(q: LiveQuery): Promise<LiveResult> {
       const byMember = new Map<
         string,
         {
+          id: string;
           username: string;
           full_name: string;
           balance: number;
@@ -128,6 +129,7 @@ export async function getLivePlayers(q: LiveQuery): Promise<LiveResult> {
         const win = Number(r.payout ?? 0);
         if (!cur) {
           byMember.set(key, {
+            id: key,
             username: String(member?.username ?? "—"),
             full_name: nameText,
             balance: Number(member?.balance ?? 0),

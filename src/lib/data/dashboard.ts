@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { createServiceClient } from "@/lib/supabase";
 import type { ActivityLog, Promotion } from "@/lib/types";
 
@@ -29,56 +30,65 @@ export interface DashboardData {
   isDemo: boolean;
 }
 
-const DEMO: DashboardData = {
-  kpi: { deposits: 273, withdrawals: 300000, investors: 1, ggr: 354.47 },
-  cashflow: Array.from({ length: 14 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (13 - i));
-    return {
-      day: d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit" }),
-      deposits: [1200, 0, 4500, 23300, 0, 8700, 1500, 0, 6200, 41000, 0, 9800, 15400, 273][i],
-      withdrawals: [0, 5000, 0, 85000, 0, 0, 12000, 40000, 0, 0, 98000, 0, 60000, 300000][i],
-      ggr: [80, 120, 45, 310, 95, 140, 60, 220, 175, 410, 88, 260, 190, 354][i],
-    };
-  }),
-  pending: { deposits: 0, withdrawals: 0, kyc: 6, support: 0 },
-  totals: {
-    memberBalance: 15082.33,
-    balanceMembers: 33,
-    openRisk: 40,
-    openBets: 1,
-    members: 2375,
-    online: 4,
-  },
-  topGames: [
-    { rank: 1, name: "Shining Crown Cash Heat", provider: "egt", category: "Slot", bets: 1, players: 1, rtp: 0, volume: 254.85, ggr: 254.85 },
-    { rank: 2, name: "13693", provider: "BLS_DIGITAIN", category: "Slot", bets: 3, players: 1, rtp: 0, volume: 75, ggr: 75 },
-    { rank: 3, name: "Battle of Luck", provider: "kagaming", category: "Slot", bets: 22, players: 1, rtp: 142.4, volume: 40.8, ggr: -17.3 },
-    { rank: 4, name: "Shining Crown", provider: "amusnet", category: "Slot", bets: 8, players: 1, rtp: 62.5, volume: 40.8, ggr: 15.32 },
-    { rank: 5, name: "13540", provider: "BLS_DIGITAIN", category: "Slot", bets: 1, players: 1, rtp: 0, volume: 25, ggr: 25 },
-    { rank: 6, name: "Zombie School Megaways", provider: "pragmatic", category: "Slot", bets: 2, players: 1, rtp: 60, volume: 4, ggr: 1.6 },
-  ],
-  providerShare: [
-    { name: "egt", games: 1, share: 57.9, ggr: 254.85 },
-    { name: "BLS_DIGITAIN", games: 2, share: 22.7, ggr: 100 },
-    { name: "kagaming", games: 1, share: 9.3, ggr: -17.3 },
-    { name: "amusnet", games: 1, share: 9.3, ggr: 15.32 },
-    { name: "pragmatic", games: 1, share: 0.9, ggr: 1.6 },
-  ],
-  last7: { deposits: 7023, withdrawals: 385000, volume: 11853.07, ggr: 4592.62 },
-  recent: [
-    { id: "1", team: "Finans", operator_id: null, operator: "lacospay-bot", action: "withdrawal.approve", summary: "Çekim onaylandı ve LacosPay sağlayıcısına iletildi (300000.00 TRY)", target: "@keremkral", created_at: new Date(Date.now() - 18 * 60000).toISOString() },
-    { id: "2", team: "Finans", operator_id: null, operator: "gloria34", action: "balance.correction", summary: "keremkral bakiye düzeltmesi (+300000.00 TRY)", target: "keremkral", created_at: new Date(Date.now() - 20 * 60000).toISOString() },
-    { id: "3", team: "Finans", operator_id: null, operator: "gloria34", action: "deposit.reject", summary: "Yatırım reddedildi (273.00 TRY)", target: "miho27", created_at: new Date(Date.now() - 17 * 3600000).toISOString() },
-    { id: "4", team: "Finans", operator_id: null, operator: "gloria34", action: "deposit.approve", summary: "Yatırım onaylandı (273.00 TRY)", target: "miho27", created_at: new Date(Date.now() - 18 * 3600000).toISOString() },
-    { id: "5", team: "Admin", operator_id: null, operator: "akin", action: "member.note", summary: "Üyeye not eklendi", target: "karanlik1975", created_at: new Date(Date.now() - 26 * 3600000).toISOString() },
-  ],
-  isDemo: true,
-};
+/**
+ * Demo veri bir fonksiyon: `new Date()` / `Date.now()` modül yüklenirken değil,
+ * istek anında (await io() sonrası) çalışmalı — Cache Components kuralı.
+ */
+function buildDemo(): DashboardData {
+  return {
+    kpi: { deposits: 273, withdrawals: 300000, investors: 1, ggr: 354.47 },
+    cashflow: Array.from({ length: 14 }, (_, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (13 - i));
+      return {
+        day: d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit" }),
+        deposits: [1200, 0, 4500, 23300, 0, 8700, 1500, 0, 6200, 41000, 0, 9800, 15400, 273][i],
+        withdrawals: [0, 5000, 0, 85000, 0, 0, 12000, 40000, 0, 0, 98000, 0, 60000, 300000][i],
+        ggr: [80, 120, 45, 310, 95, 140, 60, 220, 175, 410, 88, 260, 190, 354][i],
+      };
+    }),
+    pending: { deposits: 0, withdrawals: 0, kyc: 6, support: 0 },
+    totals: {
+      memberBalance: 15082.33,
+      balanceMembers: 33,
+      openRisk: 40,
+      openBets: 1,
+      members: 2375,
+      online: 4,
+    },
+    topGames: [
+      { rank: 1, name: "Shining Crown Cash Heat", provider: "egt", category: "Slot", bets: 1, players: 1, rtp: 0, volume: 254.85, ggr: 254.85 },
+      { rank: 2, name: "13693", provider: "BLS_DIGITAIN", category: "Slot", bets: 3, players: 1, rtp: 0, volume: 75, ggr: 75 },
+      { rank: 3, name: "Battle of Luck", provider: "kagaming", category: "Slot", bets: 22, players: 1, rtp: 142.4, volume: 40.8, ggr: -17.3 },
+      { rank: 4, name: "Shining Crown", provider: "amusnet", category: "Slot", bets: 8, players: 1, rtp: 62.5, volume: 40.8, ggr: 15.32 },
+      { rank: 5, name: "13540", provider: "BLS_DIGITAIN", category: "Slot", bets: 1, players: 1, rtp: 0, volume: 25, ggr: 25 },
+      { rank: 6, name: "Zombie School Megaways", provider: "pragmatic", category: "Slot", bets: 2, players: 1, rtp: 60, volume: 4, ggr: 1.6 },
+    ],
+    providerShare: [
+      { name: "egt", games: 1, share: 57.9, ggr: 254.85 },
+      { name: "BLS_DIGITAIN", games: 2, share: 22.7, ggr: 100 },
+      { name: "kagaming", games: 1, share: 9.3, ggr: -17.3 },
+      { name: "amusnet", games: 1, share: 9.3, ggr: 15.32 },
+      { name: "pragmatic", games: 1, share: 0.9, ggr: 1.6 },
+    ],
+    last7: { deposits: 7023, withdrawals: 385000, volume: 11853.07, ggr: 4592.62 },
+    recent: [
+      { id: "1", team: "Finans", operator_id: null, operator: "lacospay-bot", action: "withdrawal.approve", summary: "Çekim onaylandı ve LacosPay sağlayıcısına iletildi (300000.00 TRY)", target: "@keremkral", created_at: new Date(Date.now() - 18 * 60000).toISOString() },
+      { id: "2", team: "Finans", operator_id: null, operator: "gloria34", action: "balance.correction", summary: "keremkral bakiye düzeltmesi (+300000.00 TRY)", target: "keremkral", created_at: new Date(Date.now() - 20 * 60000).toISOString() },
+      { id: "3", team: "Finans", operator_id: null, operator: "gloria34", action: "deposit.reject", summary: "Yatırım reddedildi (273.00 TRY)", target: "miho27", created_at: new Date(Date.now() - 17 * 3600000).toISOString() },
+      { id: "4", team: "Finans", operator_id: null, operator: "gloria34", action: "deposit.approve", summary: "Yatırım onaylandı (273.00 TRY)", target: "miho27", created_at: new Date(Date.now() - 18 * 3600000).toISOString() },
+      { id: "5", team: "Admin", operator_id: null, operator: "akin", action: "member.note", summary: "Üyeye not eklendi", target: "karanlik1975", created_at: new Date(Date.now() - 26 * 3600000).toISOString() },
+    ],
+    isDemo: true,
+  };
+}
 
 export async function getDashboardData(): Promise<DashboardData> {
+  // Tarih okumalarından (new Date / Date.now) ÖNCE: isteği prerender dışına alır.
+  await io();
+
   const db = createServiceClient();
-  if (!db) return DEMO;
+  if (!db) return buildDemo();
 
   try {
     const today = new Date();
@@ -99,7 +109,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       db.from("members").select("id", { count: "exact", head: true }),
     ]);
 
-    if (txns.error) return DEMO;
+    if (txns.error) return buildDemo();
 
     const rows = txns.data ?? [];
     const dayKey = (d: string) => d.slice(0, 10);
@@ -150,7 +160,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       isDemo: false,
     };
   } catch {
-    return DEMO;
+    return buildDemo();
   }
 }
 

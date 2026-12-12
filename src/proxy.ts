@@ -11,9 +11,16 @@ import { decodeSession } from "@/lib/auth";
 export function proxy(request: NextRequest) {
   const { pathname } = request.url ? new URL(request.url) : request.nextUrl;
 
+  // Madde 1: Kök adres (/) doğrudan oyuncu ana sayfasına açılır.
+  if (pathname === "/") {
+    return NextResponse.redirect(new URL("/front", request.url));
+  }
+
   const isPublic =
     pathname.startsWith("/login") ||
     pathname.startsWith("/api/auth") ||
+    // Oyuncu (üye) uçları — kayıt, giriş, SMS doğrulama
+    pathname.startsWith("/api/member") ||
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico" ||
     // Oyuncu ön yüzü (/front) ve marka görselleri oturum istemez
