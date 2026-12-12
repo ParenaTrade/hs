@@ -40,10 +40,19 @@ interface MemberProfile {
   promoCode: string | null;
   balance: number;
   vipCode: string | null;
+  referralOf: string | null;
   status: string;
   verification: string;
+  locale: string;
+  notes: string | null;
+  tags: string[];
+  restrictions: Record<string, boolean>;
+  isOnline: boolean;
   phoneVerified: boolean;
+  phoneVerifiedAt: string | null;
+  lastLoginAt: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 type TabId = "overview" | "deposit" | "withdraw" | "bonus" | "profile" | "invite" | "kyc";
@@ -83,6 +92,59 @@ const grantLabel = (source: string) =>
       : source === "promotion"
         ? "Bonus Kodu"
         : "Manuel Bonus";
+
+/* members sütunları — Türkçe gösterim yardımcıları */
+
+const fmtDate = (v?: string | null) =>
+  v ? new Date(v).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }) : "—";
+
+const fmtDay = (v?: string | null) => (v ? new Date(v).toLocaleDateString("tr-TR") : "—");
+
+const STATUS_TR: Record<string, string> = {
+  active: "Aktif",
+  suspended: "Askıya alındı",
+  deleted: "Silinmiş",
+};
+
+const VERIFY_TR: Record<string, string> = {
+  unverified: "Doğrulanmadı",
+  pending: "İnceleniyor",
+  verified: "Doğrulandı",
+  rejected: "Reddedildi",
+};
+
+const GENDER_TR: Record<string, string> = {
+  male: "Erkek",
+  female: "Kadın",
+  other: "Diğer",
+};
+
+const LOCALE_TR: Record<string, string> = { tr: "Türkçe", en: "İngilizce" };
+
+const RESTRICTION_TR: Record<string, string> = {
+  deposit: "Yatırım",
+  withdrawal: "Çekim",
+  bonus: "Bonus",
+};
+
+function restrictionText(r: Record<string, boolean>): React.ReactNode {
+  const keys = Object.keys(r ?? {});
+  if (keys.length === 0) return "Kısıtlama yok";
+  return (
+    <span className="flex flex-wrap justify-end gap-1.5">
+      {keys.map((k) => (
+        <span
+          key={k}
+          className={`rounded px-2 py-0.5 text-[11.5px] font-bold ${
+            r[k] ? "bg-[#4ade80]/15 text-[#4ade80]" : "bg-[#f87171]/15 text-[#f87171]"
+          }`}
+        >
+          {RESTRICTION_TR[k] ?? k}: {r[k] ? "Açık" : "Kapalı"}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function PanelView() {
   const router = useRouter();
@@ -686,49 +748,163 @@ function ProfileTab({
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  // members tablosundaki tüm sütunlar — salt okunur üye bilgi kartı
+  const rows: { k: string; v: React.ReactNode }[] = [
+    { k: "Üye ID (id)", v: <span className="break-all font-mono text-[11.5px]">{member.id}</span> },
+    { k: "Kullanıcı adı", v: member.username },
+    { k: "E-posta (email)", v: member.email || "—" },
+    { k: "Telefon (phone)", v: member.phone || "—" },
+    {
+      k: "Telefon doğrulama",
+      v: member.phoneVerified ? (
+        <span className="font-bold text-[#4ade80]">Doğrulandı</span>
+      ) : (
+        <span className="font-bold text-[#e8b84b]">Doğrulanmadı</span>
+      ),
+    },
+    { k: "Ad (first_name)", v: member.firstName || "—" },
+    { k: "Soyad (last_name)", v: member.lastName || "—" },
+    { k: "Doğum tarihi (birth_date)", v: fmtDay(member.birthDate) },
+    { k: "Cinsiyet (gender)", v: GENDER_TR[member.gender ?? ""] ?? "—" },
+    { k: "Şehir (city)", v: member.city || "—" },
+    { k: "Ülke (country)", v: member.country || "—" },
+    { k: "T.C. kimlik no (tckn)", v: member.tckn || "—" },
+    { k: "Promosyon kodu (promo_code)", v: member.promoCode || "—" },
+    { k: "Bakiye (balance)", v: <span className="font-bold text-[#33e0f2]">{money(member.balance)}</span> },
+    { k: "VIP kodu (vip_code)", v: member.vipCode || "—" },
+    {
+      k: "Referans veren (referral_of)",
+      v: member.referralOf ? (
+        <span className="break-all font-mono text-[11.5px]">{member.referralOf}</span>
+      ) : (
+        "Yok"
+      ),
+    },
+    {
+      k: "Hesap durumu (status)",
+      v: (
+        <span
+          className={`rounded px-2 py-0.5 text-[12px] font-bold ${
+            member.status === "active"
+              ? "bg-[#4ade80]/15 text-[#4ade80]"
+              : "bg-[#f87171]/15 text-[#f87171]"
+          }`}
+        >
+          {STATUS_TR[member.status] ?? member.status}
+        </span>
+      ),
+    },
+    {
+      k: "KYC / kimlik (verification)",
+      v: (
+        <span
+          className={`rounded px-2 py-0.5 text-[12px] font-bold ${
+            member.verification === "verified"
+              ? "bg-[#4ade80]/15 text-[#4ade80]"
+              : member.verification === "rejected"
+                ? "bg-[#f87171]/15 text-[#f87171]"
+                : "bg-[#e8b84b]/15 text-[#e8b84b]"
+          }`}
+        >
+          {VERIFY_TR[member.verification] ?? member.verification}
+        </span>
+      ),
+    },
+    { k: "Dil (locale)", v: LOCALE_TR[member.locale] ?? member.locale },
+    { k: "Çevrimiçi (is_online)", v: member.isOnline ? "Evet" : "Hayır" },
+    { k: "Son giriş (last_login_at)", v: fmtDate(member.lastLoginAt) },
+    { k: "Kayıt tarihi (created_at)", v: fmtDate(member.createdAt) },
+    { k: "Güncelleme (updated_at)", v: fmtDate(member.updatedAt) },
+    {
+      k: "Etiketler (tags)",
+      v: member.tags.length ? (
+        <span className="flex flex-wrap gap-1.5">
+          {member.tags.map((t) => (
+            <span key={t} className="rounded bg-[#33e0f2]/15 px-2 py-0.5 text-[11.5px] font-bold text-[#33e0f2]">
+              {t}
+            </span>
+          ))}
+        </span>
+      ) : (
+        "—"
+      ),
+    },
+    {
+      k: "Kısıtlamalar (restrictions)",
+      v: restrictionText(member.restrictions),
+    },
+    { k: "Yönetici notu (notes)", v: member.notes || "—" },
+  ];
+
   return (
-    <form onSubmit={save} className="max-w-lg space-y-3.5">
-      <h2 className="text-[15px] font-bold text-[#e8b84b]">Profilimi Düzenle</h2>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="pf-first">Ad</label>
-          <input id="pf-first" value={form.firstName} onChange={set("firstName")} className={inputCls} />
+    <div className="space-y-6">
+      <form onSubmit={save} className="max-w-lg space-y-3.5">
+        <h2 className="text-[15px] font-bold text-[#e8b84b]">Profilimi Düzenle</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls} htmlFor="pf-first">Ad</label>
+            <input id="pf-first" value={form.firstName} onChange={set("firstName")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="pf-last">Soyad</label>
+            <input id="pf-last" value={form.lastName} onChange={set("lastName")} className={inputCls} />
+          </div>
         </div>
         <div>
-          <label className={labelCls} htmlFor="pf-last">Soyad</label>
-          <input id="pf-last" value={form.lastName} onChange={set("lastName")} className={inputCls} />
-        </div>
-      </div>
-      <div>
-        <label className={labelCls} htmlFor="pf-email">E-posta</label>
-        <input id="pf-email" type="email" value={form.email} onChange={set("email")} className={inputCls} />
-      </div>
-      <div>
-        <label className={labelCls} htmlFor="pf-phone">Telefon</label>
-        <input id="pf-phone" value={form.phone} onChange={set("phone")} className={inputCls} />
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="pf-city">Şehir</label>
-          <input id="pf-city" value={form.city} onChange={set("city")} className={inputCls} />
+          <label className={labelCls} htmlFor="pf-email">E-posta</label>
+          <input id="pf-email" type="email" value={form.email} onChange={set("email")} className={inputCls} />
         </div>
         <div>
-          <label className={labelCls} htmlFor="pf-country">Ülke</label>
-          <input id="pf-country" value={form.country} onChange={set("country")} className={inputCls} />
+          <label className={labelCls} htmlFor="pf-phone">Telefon</label>
+          <input id="pf-phone" value={form.phone} onChange={set("phone")} className={inputCls} />
         </div>
-      </div>
-      <button
-        type="submit"
-        disabled={busy}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#33e0f2] text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:opacity-60"
-      >
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-        Kaydet
-      </button>
-      <p className="text-[12px] text-[#7e97bd]">
-        Kullanıcı adı, T.C. kimlik no ve doğum tarihi güvenlik nedeniyle değiştirilemez.
-      </p>
-    </form>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls} htmlFor="pf-city">Şehir</label>
+            <input id="pf-city" value={form.city} onChange={set("city")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="pf-country">Ülke</label>
+            <input id="pf-country" value={form.country} onChange={set("country")} className={inputCls} />
+          </div>
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#33e0f2] text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+          Kaydet
+        </button>
+        <p className="text-[12px] text-[#7e97bd]">
+          Kullanıcı adı, T.C. kimlik no ve doğum tarihi güvenlik nedeniyle değiştirilemez.
+        </p>
+      </form>
+
+      {/* members tablosunun tüm sütunları */}
+      <section className="max-w-3xl space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-bold text-[#e8b84b]">Üye Hesap Bilgileri</h2>
+          <span className="rounded-lg bg-[#16345c] px-2.5 py-1 text-[11.5px] font-bold text-[#9db4d4]">
+            members · {rows.length} alan
+          </span>
+        </div>
+        <p className="text-[12.5px] text-[#7e97bd]">
+          Hesabınızla kayıtlı tüm veriler. Kısıtlama ve yönetici notları yönetim tarafından güncellenir.
+        </p>
+        <dl className="grid gap-x-8 overflow-hidden rounded-xl border border-[#1c3a5e] bg-[#0a1a30] sm:grid-cols-2">
+          {rows.map((r) => (
+            <div
+              key={r.k}
+              className="flex items-start justify-between gap-3 border-b border-[#132b4d] px-4 py-2.5 text-[13px]"
+            >
+              <dt className="shrink-0 text-[#7e97bd]">{r.k}</dt>
+              <dd className="min-w-0 text-right text-[#dbe6f7]">{r.v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
   );
 }
 
