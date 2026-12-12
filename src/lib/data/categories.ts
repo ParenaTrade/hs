@@ -1,9 +1,53 @@
+import { createServiceClient } from "@/lib/supabase";
 import { iso, int, amount, paginate, contains, type PageSlice } from "./demo";
 
 /**
  * Oyun Kategorileri (/game-categories) veri katmanı.
- * Supabase: games.category kırılımı + kategori tanımları — demo.
+ * Supabase: games.category kırılımı (0001_init.sql) — yapılandırılmamışsa demo.
  */
+
+const CASINO_CATEGORIES = [
+  "Slot",
+  "Canlı Casino",
+  "Masa Oyunları",
+  "Jackpot",
+  "Crash",
+  "Kazı Kazan",
+  "Poker",
+  "Bingo",
+  "Drop & Win",
+];
+
+const SPORT_HINTS = ["spor", "bahis", "espor", "sanal"];
+
+const ICONS: Record<string, string> = {
+  Slot: "🎰",
+  "Canlı Casino": "🎲",
+  "Masa Oyunları": "♠",
+  Jackpot: "💰",
+  Crash: "🚀",
+  "Kazı Kazan": "🎟",
+  Poker: "♦",
+  Bingo: "🎱",
+};
+
+function categoryKind(name: string): "Casino" | "Spor" | "Diğer" {
+  const lower = name.toLocaleLowerCase("tr-TR");
+  if (SPORT_HINTS.some((h) => lower.includes(h))) return "Spor";
+  if (CASINO_CATEGORIES.includes(name)) return "Casino";
+  return "Diğer";
+}
+
+function slugify(name: string): string {
+  const map: Record<string, string> = { ı: "i", İ: "i", ş: "s", ğ: "g", ç: "c", ö: "o", ü: "u" };
+  return name
+    .split("")
+    .map((ch) => map[ch] ?? ch)
+    .join("")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 export interface CategoryRow {
   id: string;
@@ -61,6 +105,56 @@ const DEMO: CategoryRow[] = SEED.map(([name, slug, kind, icon], i) => ({
 }));
 
 export async function getCategories(q: CategoryQuery): Promise<CategoryResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      const { data, error } = await db.from("games").select("category, added_at");
+      if (error) throw error;
+
+      const stats = new Map<string, { count: number; last: string }>();
+      for (const g of data ?? []) {
+        const name = String((g as { category?: string }).category ?? "").trim() || "Diğer";
+        const added = String((g as { added_at?: string }).added_at ?? "");
+        const cur = stats.get(name) ?? { count: 0, last: "" };
+        cur.count += 1;
+        if (added > cur.last) cur.last = added;
+        stats.set(name, cur);
+      }
+
+      const rows: CategoryRow[] = [...stats.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0], "tr"))
+        .map(([name, s], i) => ({
+          id: `cat-${slugify(name)}`,
+          name,
+          slug: slugify(name),
+          kind: categoryKind(name),
+          game_count: s.count,
+          sort_order: (i + 1) * 10,
+          // Kategori görünürlüğü şemada tutulmuyor → tümü görünür
+          visible: true,
+          icon: ICONS[name] ?? "🎲",
+          turnover_30d: 0,
+          updated_at: s.last,
+        }));
+
+      const filtered = rows.filter((c) => {
+        if (q.kind && q.kind !== "all" && c.kind !== q.kind) return false;
+        if (q.visible === "hidden") return false;
+        if (!contains([c.name, c.slug], q.search)) return false;
+        return true;
+      });
+
+      return {
+        ...paginate(filtered, q.page, q.pageSize),
+        isDemo: false,
+        counts: { all: rows.length, visible: rows.length, hidden: 0 },
+      };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((c) => {
     if (q.kind && q.kind !== "all" && c.kind !== q.kind) return false;
     if (q.visible === "visible" && !c.visible) return false;

@@ -1,9 +1,27 @@
+import { createServiceClient } from "@/lib/supabase";
 import { iso, int, amount, paginate, contains, inRange, username, type PageSlice } from "./demo";
 
 /**
  * Spor Bahisleri (/sports-bets) veri katmanı.
- * Supabase: bets (category=sport) — demo sürümü.
+ * Supabase: bets (kind=sports) + members (0001_init.sql) — yapılandırılmamışsa demo.
  */
+
+/** bet_status (enum) → sayfadaki Türkçe etiket. */
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Beklemede",
+  won: "Kazandı",
+  lost: "Kaybetti",
+  cashout: "Kazandı",
+  cancelled: "İptal",
+};
+
+/** Sayfadaki Türkçe etiket → bet_status (enum). */
+const STATUS_VALUES: Record<string, string> = {
+  Beklemede: "pending",
+  Kazandı: "won",
+  Kaybetti: "lost",
+  İptal: "cancelled",
+};
 
 export interface SportBet {
   id: string;
@@ -80,6 +98,110 @@ const DEMO: SportBet[] = (() => {
 })();
 
 export async function getSportBets(q: SportBetQuery): Promise<SportBetResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      // İstatistikler + toplamlar (hafif sorgu)
+      const statsQuery = () => {
+        let s = db.from("bets").select("status, stake, payout").eq("kind", "sports");
+        if (q.from) s = s.gte("created_at", q.from);
+        if (q.to) {
+          const to = new Date(q.to);
+          to.setHours(23, 59, 59, 999);
+          s = s.lte("created_at", to.toISOString());
+        }
+        return s;
+      };
+      const statsRes = await statsQuery();
+      if (statsRes.error) throw statsRes.error;
+      const allRows = (statsRes.data ?? []) as {
+        status: string;
+        stake: number;
+        payout: number;
+      }[];
+
+      const labelOf = (s: string) => STATUS_LABELS[s] ?? s;
+      const counts = {
+        all: allRows.length,
+        pending: allRows.filter((r) => r.status === "pending").length,
+        won: allRows.filter((r) => r.status === "won" || r.status === "cashout").length,
+        lost: allRows.filter((r) => r.status === "lost").length,
+      };
+      const totals = {
+        stake: allRows.reduce((s, r) => s + Number(r.stake ?? 0), 0),
+        payout: allRows
+          .filter((r) => r.status === "won" || r.status === "cashout")
+          .reduce((s, r) => s + Number(r.payout ?? 0), 0),
+      };
+
+      let query = db
+        .from("bets")
+        .select("*, members(username)", { count: "exact" })
+        .eq("kind", "sports");
+      if (q.status && q.status !== "all") {
+        query = query.eq("status", STATUS_VALUES[q.status] ?? q.status);
+      }
+      if (q.league && q.league !== "all") query = query.eq("provider", q.league);
+      if (q.from) query = query.gte("created_at", q.from);
+      if (q.to) {
+        const to = new Date(q.to);
+        to.setHours(23, 59, 59, 999);
+        query = query.lte("created_at", to.toISOString());
+      }
+      if (q.search) {
+        const hits = await db.from("members").select("id").ilike("username", `%${q.search}%`);
+        if (hits.error) throw hits.error;
+        const ids = (hits.data ?? []).map((m: { id: string }) => m.id);
+        if (ids.length > 0) {
+          query = query.in("member_id", ids);
+        } else {
+          query = query.or(
+            `market.ilike.%${q.search}%,selection.ilike.%${q.search}%,provider.ilike.%${q.search}%`,
+          );
+        }
+      }
+
+      const page = Math.max(1, q.page ?? 1);
+      const pageSize = q.pageSize ?? 20;
+      const from = (page - 1) * pageSize;
+
+      const { data, count, error } = await query
+        .order("created_at", { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+
+      const list = (data ?? []) as Array<
+        Record<string, unknown> & { members?: { username?: string } | null }
+      >;
+
+      const rows: SportBet[] = list.map((r) => {
+        const stake = Number(r.stake ?? 0);
+        const odds = r.odds == null ? null : Number(r.odds);
+        const statusKey = String(r.status ?? "");
+        return {
+          id: String(r.id),
+          created_at: String(r.created_at ?? ""),
+          username: String(r.members?.username ?? "—"),
+          // Maç/lig kolonları şemada yok; market ve sağlayıcı gösterilir
+          match: String(r.market ?? r.game_name ?? "—"),
+          league: String(r.provider ?? "—"),
+          market: String(r.market ?? "—"),
+          selection: String(r.selection ?? "—"),
+          odds: odds ?? 0,
+          stake,
+          potential: Number(r.payout ?? 0),
+          status: (labelOf(statusKey) ?? statusKey) as SportBet["status"],
+          settle_at: null, // çözülme zamanı şemada yok
+        };
+      });
+
+      return { rows, total: count ?? rows.length, isDemo: false, counts, totals };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((b) => {
     if (q.status && q.status !== "all" && b.status !== q.status) return false;
     if (q.league && q.league !== "all" && b.league !== q.league) return false;

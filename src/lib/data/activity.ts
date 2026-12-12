@@ -1,8 +1,9 @@
+import { createServiceClient } from "@/lib/supabase";
 import { iso, int, paginate, contains, inRange, type PageSlice } from "./demo";
 
 /**
  * Aktivite Kayıtları (/activity-logs) veri katmanı.
- * Supabase: activity_logs tablosu (0001_init.sql) — demo sürümü.
+ * Supabase: activity_logs tablosu (0001_init.sql) — yapılandırılmamışsa demo.
  */
 
 export interface ActivityRow {
@@ -88,6 +89,62 @@ const DEMO: ActivityRow[] = (() => {
 })();
 
 export async function getActivity(q: ActivityQuery): Promise<ActivityResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      // Filtre menüleri: kayıtlı operatör ve işlem türleri (son 1000 kayıt)
+      const vocabRes = await db.from("activity_logs").select("operator, action").limit(1000);
+      if (vocabRes.error) throw vocabRes.error;
+      const vocab = (vocabRes.data ?? []) as { operator: string; action: string }[];
+      const operators = [...new Set(vocab.map((v) => v.operator))].sort();
+      const actions = [...new Set(vocab.map((v) => v.action))].sort();
+
+      let query = db.from("activity_logs").select("*", { count: "exact" });
+      if (q.action && q.action !== "all") query = query.eq("action", q.action);
+      if (q.operator && q.operator !== "all") query = query.eq("operator", q.operator);
+      if (q.from) query = query.gte("created_at", q.from);
+      if (q.to) {
+        const to = new Date(q.to);
+        to.setHours(23, 59, 59, 999);
+        query = query.lte("created_at", to.toISOString());
+      }
+      if (q.search) {
+        query = query.or(
+          `operator.ilike.%${q.search}%,action.ilike.%${q.search}%,summary.ilike.%${q.search}%,target.ilike.%${q.search}%`,
+        );
+      }
+
+      const page = Math.max(1, q.page ?? 1);
+      const pageSize = q.pageSize ?? 20;
+      const from = (page - 1) * pageSize;
+
+      const { data, count, error } = await query
+        .order("created_at", { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+
+      const rows: ActivityRow[] = ((data ?? []) as Record<string, unknown>[]).map((r) => {
+        const action = String(r.action ?? "");
+        return {
+          id: String(r.id),
+          created_at: String(r.created_at ?? ""),
+          operator: String(r.operator ?? ""),
+          role: String(r.team ?? ""),
+          action,
+          entity: action.split(".")[0] ?? "system",
+          entity_id: String(r.target ?? ""),
+          ip: "", // activity_logs tablosunda IP kolonu yok
+          detail: String(r.summary ?? ""),
+        };
+      });
+
+      return { rows, total: count ?? rows.length, isDemo: false, actions, operators };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((a) => {
     if (q.action && q.action !== "all" && a.action !== q.action) return false;
     if (q.operator && q.operator !== "all" && a.operator !== q.operator) return false;

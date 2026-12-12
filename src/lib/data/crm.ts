@@ -1,3 +1,4 @@
+import { createServiceClient } from "@/lib/supabase";
 import {
   NOW,
   iso,
@@ -13,7 +14,7 @@ import {
 
 /**
  * CRM (/crm) veri katmanı — segment bazlı üye kırılımı.
- * Supabase: members tablosu (demo sürümü).
+ * Supabase: members + transactions (0001_init.sql) — yapılandırılmamışsa demo.
  */
 
 export interface CrmRow {
@@ -110,6 +111,83 @@ function matchSegment(row: CrmRow, segment: string): boolean {
 }
 
 export async function getCrm(q: CrmQuery): Promise<CrmResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      const [membersRes, depRes] = await Promise.all([
+        db
+          .from("members")
+          .select("id, username, first_name, last_name, email, phone, balance, created_at, last_login_at, tags"),
+        db
+          .from("transactions")
+          .select("member_id, try_amount, amount, created_at")
+          .eq("type", "deposit")
+          .eq("status", "approved"),
+      ]);
+      if (membersRes.error) throw membersRes.error;
+      if (depRes.error) throw depRes.error;
+
+      const depositTotal = new Map<string, number>();
+      const lastDeposit = new Map<string, string>();
+      for (const d of depRes.data ?? []) {
+        const key = String((d as { member_id?: string }).member_id ?? "");
+        if (!key) continue;
+        const amt =
+          Number((d as { try_amount?: number | null }).try_amount ?? 0) ||
+          Number((d as { amount?: number }).amount ?? 0);
+        depositTotal.set(key, (depositTotal.get(key) ?? 0) + amt);
+        const at = String((d as { created_at?: string }).created_at ?? "");
+        if (at > (lastDeposit.get(key) ?? "")) lastDeposit.set(key, at);
+      }
+
+      const rows: CrmRow[] = ((membersRes.data ?? []) as Record<string, unknown>[]).map((m) => {
+        const id = String(m.id);
+        const totalDeposit = depositTotal.get(id) ?? 0;
+        const tags = Array.isArray(m.tags) ? (m.tags as string[]) : [];
+        const risk: CrmRow["risk"] = tags.includes("Yüksek Risk")
+          ? "Yüksek"
+          : tags.includes("Düşük Risk")
+            ? "Düşük"
+            : totalDeposit > 30000
+              ? "Yüksek"
+              : totalDeposit > 0
+                ? "Düşük"
+                : "—";
+        return {
+          id,
+          username: String(m.username ?? ""),
+          full_name: `${m.first_name ?? ""} ${m.last_name ?? ""}`.trim() || String(m.username ?? ""),
+          email: String(m.email ?? ""),
+          phone: String(m.phone ?? ""),
+          balance: Number(m.balance ?? 0),
+          total_deposit: totalDeposit,
+          last_deposit: lastDeposit.get(id) ?? null,
+          created_at: String(m.created_at ?? ""),
+          last_login_at: m.last_login_at ? String(m.last_login_at) : null,
+          birth_date: null, // members tablosunda doğum tarihi kolonu yok
+          risk,
+        };
+      });
+
+      const segment = q.segment && q.segment !== "all" ? q.segment : "all";
+
+      const filtered = rows.filter((r) => {
+        if (!matchSegment(r, segment)) return false;
+        if (!inRange(r.created_at, q.from, q.to)) return false;
+        if (!contains([r.username, r.full_name, r.email, r.phone], q.search)) return false;
+        return true;
+      });
+
+      const counts: Record<string, number> = { all: rows.length };
+      for (const s of CRM_SEGMENTS) counts[s.value] = rows.filter((r) => matchSegment(r, s.value)).length;
+
+      return { ...paginate(filtered, q.page, q.pageSize), isDemo: false, counts };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const segment = q.segment && q.segment !== "all" ? q.segment : "all";
 
   const filtered = DEMO.filter((r) => {

@@ -1,8 +1,9 @@
+import { createServiceClient } from "@/lib/supabase";
 import { paginate, contains, type PageSlice } from "./demo";
 
 /**
  * VIP Seviyeleri (/vip-levels) veri katmanı.
- * Supabase: vip_levels tablosu (0001_init.sql) — demo sürümü.
+ * Supabase: vip_levels tablosu (0001_init.sql) — yapılandırılmamışsa demo.
  */
 
 export interface VipLevel {
@@ -60,6 +61,47 @@ const DEMO: VipLevel[] = NAMES.map((name, i) => ({
 }));
 
 export async function getVipLevels(q: VipQuery): Promise<VipResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      const { data, error } = await db
+        .from("vip_levels")
+        .select("*")
+        .order("sort_order", { ascending: true });
+      if (error) throw error;
+
+      const levels = data ?? [];
+      // Üye sayıları: seviye kodu (vip_levels.code = members.vip_code)
+      const counts = await Promise.all(
+        levels.map((l: { code: string }) =>
+          db.from("members").select("id", { count: "exact", head: true }).eq("vip_code", l.code),
+        ),
+      );
+
+      const rows: VipLevel[] = levels.map((l: Record<string, unknown>, i: number) => ({
+        id: String(l.id),
+        level: Number(l.sort_order ?? 0),
+        name: String(l.name_tr ?? l.code ?? ""),
+        min_points: Number(l.turnover_threshold ?? 0),
+        // Şemada cashback / aylık bonus / çekim limiti kolonları yok → 0
+        cashback_pct: 0,
+        monthly_bonus: 0,
+        withdrawal_limit: 0,
+        support_level: "—",
+        perks: [],
+        member_count: counts[i]?.count ?? 0,
+      }));
+
+      const filtered = rows.filter((v) =>
+        contains([v.name, v.support_level, String(v.level)], q.search),
+      );
+      return { ...paginate(filtered, q.page, q.pageSize), isDemo: false };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((v) => contains([v.name, v.support_level, String(v.level)], q.search));
   return { ...paginate(filtered, q.page, q.pageSize), isDemo: true };
 }

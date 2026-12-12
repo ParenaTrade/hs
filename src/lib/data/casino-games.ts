@@ -1,8 +1,9 @@
+import { createServiceClient } from "@/lib/supabase";
 import { iso, int, amount, paginate, contains, inRange, type PageSlice } from "./demo";
 
 /**
  * Casino Oyunları (/casino-games) veri katmanı.
- * Supabase: games tablosu (0001_init.sql) — demo sürümü.
+ * Supabase: games + game_providers (0001_init.sql) — yapılandırılmamışsa demo.
  */
 
 export interface CasinoGame {
@@ -70,6 +71,92 @@ const DEMO: CasinoGame[] = NAMES.map((name, i) => {
 });
 
 export async function getCasinoGames(q: CasinoGameQuery): Promise<CasinoGameResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      const provRes = await db.from("game_providers").select("id, name");
+      if (provRes.error) throw provRes.error;
+      const provNames = new Map<string, string>();
+      const provIds = new Map<string, string>();
+      for (const p of provRes.data ?? []) {
+        const id = String(p.id);
+        const name = String(p.name ?? "");
+        provNames.set(id, name);
+        provIds.set(name, id);
+      }
+      const providers = [...provNames.values()].sort();
+
+      const [allRes, activeRes] = await Promise.all([
+        db.from("games").select("id", { count: "exact", head: true }),
+        db.from("games").select("id", { count: "exact", head: true }).eq("active", true),
+      ]);
+      const all = allRes.count ?? 0;
+      const active = activeRes.count ?? 0;
+      const counts = { all, active, passive: all - active, maintenance: 0 };
+
+      // Şemada "bakım" durumu yok (yalnızca active bayrağı) → boş sonuç
+      if (q.status === "Bakım") {
+        return { rows: [], total: 0, isDemo: false, counts, providers };
+      }
+
+      let query = db.from("games").select("*, game_providers(name)", { count: "exact" });
+      if (q.provider && q.provider !== "all") {
+        const providerId = provIds.get(q.provider);
+        if (!providerId) return { rows: [], total: 0, isDemo: false, counts, providers };
+        query = query.eq("provider_id", providerId);
+      }
+      if (q.category && q.category !== "all") query = query.eq("category", q.category);
+      if (q.status === "Aktif") query = query.eq("active", true);
+      if (q.status === "Pasif") query = query.eq("active", false);
+      if (q.from) query = query.gte("added_at", q.from);
+      if (q.to) {
+        const to = new Date(q.to);
+        to.setHours(23, 59, 59, 999);
+        query = query.lte("added_at", to.toISOString());
+      }
+      if (q.search) query = query.ilike("name", `%${q.search}%`);
+
+      const page = Math.max(1, q.page ?? 1);
+      const pageSize = q.pageSize ?? 20;
+      const from = (page - 1) * pageSize;
+
+      const { data, count, error } = await query
+        .order("added_at", { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+
+      const list = (data ?? []) as Array<
+        Record<string, unknown> & { game_providers?: { name?: string } | null }
+      >;
+
+      const rows: CasinoGame[] = list.map((g) => ({
+        id: String(g.id),
+        name: String(g.name ?? ""),
+        provider: String(g.game_providers?.name ?? "—"),
+        category: String(g.category ?? ""),
+        // RTP / tur / ciro / GGR kolonları şemada yok
+        rtp: 0,
+        status: g.active ? "Aktif" : "Pasif",
+        rounds: 0,
+        turnover: 0,
+        ggr: 0,
+        featured: false,
+        updated_at: String(g.last_sync_at ?? g.added_at ?? ""),
+      }));
+
+      return {
+        rows,
+        total: count ?? rows.length,
+        isDemo: false,
+        counts,
+        providers,
+      };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((g) => {
     if (q.provider && q.provider !== "all" && g.provider !== q.provider) return false;
     if (q.category && q.category !== "all" && g.category !== q.category) return false;

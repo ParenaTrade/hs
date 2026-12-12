@@ -1,9 +1,20 @@
+import { createServiceClient } from "@/lib/supabase";
 import { NOW, iso, int, amount, paginate, username, fullName, type PageSlice } from "./demo";
 
 /**
  * Çevrimiçi Üyeler (/online-members) veri katmanı.
  * Oyuncu ve operatör sekmeleri; canlı sayaçlar realtime katmanına bağlıdır.
+ * Supabase: members.is_online + member_devices + operator_sessions — yapılandırılmamışsa demo.
  */
+
+/** operator_role (enum) → sayfadaki Türkçe etiket. */
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Süper Admin",
+  finance: "Finans",
+  support: "Canlı Destek",
+  marketing: "Pazarlama",
+  viewer: "Görüntüleyici",
+};
 
 export interface OnlinePlayer {
   id: string;
@@ -72,6 +83,118 @@ const OPERATORS: OnlineOperator[] = [
 ];
 
 export async function getOnline(q: OnlineQuery): Promise<OnlineResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      const [playersRes, sessionsRes, logsRes] = await Promise.all([
+        db
+          .from("members")
+          .select("id, username, first_name, last_name, balance, last_login_at, created_at")
+          .eq("is_online", true)
+          .order("last_login_at", { ascending: false }),
+        db
+          .from("operator_sessions")
+          .select("*, operators(username, full_name, role)")
+          .is("revoked_at", null)
+          .order("last_seen_at", { ascending: false }),
+        db.from("activity_logs").select("operator, action, created_at").limit(500),
+      ]);
+      if (playersRes.error) throw playersRes.error;
+      if (sessionsRes.error) throw sessionsRes.error;
+      if (logsRes.error) throw logsRes.error;
+
+      const onlineMembers = (playersRes.data ?? []) as Array<
+        Record<string, unknown> & {
+          id: string;
+          username: string;
+          first_name?: string | null;
+          last_name?: string | null;
+          balance: number;
+          last_login_at?: string | null;
+          created_at: string;
+        }
+      >;
+
+      // Cihaz bilgileri (üye başına en son görülen)
+      const deviceRes = await db
+        .from("member_devices")
+        .select("member_id, ip, user_agent, last_seen_at")
+        .in(
+          "member_id",
+          onlineMembers.map((m) => m.id),
+        )
+        .order("last_seen_at", { ascending: false });
+      if (deviceRes.error) throw deviceRes.error;
+
+      const deviceByMember = new Map<
+        string,
+        { ip: string; device: string; last_seen: string }
+      >();
+      for (const d of deviceRes.data ?? []) {
+        const key = String((d as { member_id?: string }).member_id ?? "");
+        if (!key || deviceByMember.has(key)) continue;
+        deviceByMember.set(key, {
+          ip: String((d as { ip?: string | null }).ip ?? "—"),
+          device: String((d as { user_agent?: string | null }).user_agent ?? "—"),
+          last_seen: String((d as { last_seen_at?: string }).last_seen_at ?? ""),
+        });
+      }
+
+      const players: OnlinePlayer[] = onlineMembers.map((m) => {
+        const dev = deviceByMember.get(m.id);
+        return {
+          id: String(m.id),
+          username: m.username,
+          full_name:
+            `${m.first_name ?? ""} ${m.last_name ?? ""}`.trim() || m.username,
+          ip: dev?.ip ?? "—",
+          device: dev?.device ?? "—",
+          balance: Number(m.balance ?? 0),
+          session_started: String(m.last_login_at ?? m.created_at ?? ""),
+          last_seen: dev?.last_seen || String(m.last_login_at ?? m.created_at ?? ""),
+        };
+      });
+
+      // Operatörün son işlemi (activity_logs)
+      const lastAction = new Map<string, string>();
+      for (const l of logsRes.data ?? []) {
+        const key = String((l as { operator?: string }).operator ?? "");
+        if (!key || lastAction.has(key)) continue; // en yeni önce sıralı
+        lastAction.set(key, String((l as { action?: string }).action ?? ""));
+      }
+
+      const operators: OnlineOperator[] = ((sessionsRes.data ?? []) as Array<
+        Record<string, unknown> & {
+          id: string;
+          ip?: string | null;
+          last_seen_at: string;
+          operators?: { username?: string; full_name?: string; role?: string } | null;
+        }
+      >).map((s) => {
+        const usernameValue = String(s.operators?.username ?? "—");
+        const roleKey = String(s.operators?.role ?? "");
+        return {
+          id: String(s.id),
+          username: usernameValue,
+          full_name: String(s.operators?.full_name ?? "—"),
+          role: ROLE_LABELS[roleKey] ?? roleKey,
+          last_action: lastAction.get(usernameValue) ?? "—",
+          ip: String(s.ip ?? "—"),
+          last_seen: String(s.last_seen_at ?? ""),
+        };
+      });
+
+      return {
+        players: paginate(players, q.page, q.pageSize),
+        operators: paginate(operators, q.page, q.pageSize),
+        isDemo: false,
+      };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   return {
     players: paginate(PLAYERS, q.page, q.pageSize),
     operators: paginate(OPERATORS, q.page, q.pageSize),

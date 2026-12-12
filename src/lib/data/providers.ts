@@ -1,8 +1,9 @@
+import { createServiceClient } from "@/lib/supabase";
 import { iso, int, amount, paginate, contains, type PageSlice } from "./demo";
 
 /**
  * Oyun Sağlayıcıları (/game-providers) veri katmanı.
- * Supabase: game_providers tablosu (0001_init.sql) — demo sürümü.
+ * Supabase: game_providers + games (0001_init.sql) — yapılandırılmamışsa demo.
  */
 
 export interface ProviderRow {
@@ -68,6 +69,57 @@ const DEMO: ProviderRow[] = SEED.map(([code, name, category], i) => ({
 }));
 
 export async function getProviders(q: ProviderQuery): Promise<ProviderResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      const { data, error } = await db.from("game_providers").select("*").order("name");
+      if (error) throw error;
+
+      const list = data ?? [];
+      const gameCounts = await Promise.all(
+        list.map((p: { id: string }) =>
+          db.from("games").select("id", { count: "exact", head: true }).eq("provider_id", p.id),
+        ),
+      );
+
+      const rows: ProviderRow[] = list.map((p: Record<string, unknown>, i: number) => ({
+        id: String(p.id),
+        code: String(p.slug ?? ""),
+        name: String(p.name ?? ""),
+        status: p.active ? "Aktif" : "Pasif",
+        game_count: gameCounts[i]?.count ?? 0,
+        category: Array.isArray(p.categories) && p.categories.length > 0
+          ? String(p.categories[0])
+          : "—",
+        api_url: "",
+        revenue_share: 0,
+        turnover_30d: 0,
+        ggr_30d: 0,
+        last_sync_at: String(p.last_sync_at ?? p.created_at ?? ""),
+      }));
+
+      const filtered = rows.filter((p) => {
+        if (q.status && q.status !== "all" && p.status !== q.status) return false;
+        if (!contains([p.code, p.name, p.category], q.search)) return false;
+        return true;
+      });
+
+      return {
+        ...paginate(filtered, q.page, q.pageSize),
+        isDemo: false,
+        counts: {
+          all: rows.length,
+          active: rows.filter((p) => p.status === "Aktif").length,
+          passive: rows.filter((p) => p.status === "Pasif").length,
+          pending: rows.filter((p) => p.status === "Sözleşme Bekliyor").length,
+        },
+      };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((p) => {
     if (q.status && q.status !== "all" && p.status !== q.status) return false;
     if (!contains([p.code, p.name, p.category], q.search)) return false;

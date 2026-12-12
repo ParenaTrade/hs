@@ -1,8 +1,9 @@
+import { createServiceClient } from "@/lib/supabase";
 import { iso, int, paginate, contains, inRange, type PageSlice } from "./demo";
 
 /**
  * Bonus Kodları (/bonus-codes) veri katmanı.
- * Supabase: bonus_codes tablosu (0001_init.sql) — demo sürümü.
+ * Supabase: bonus_codes + bonus_grants (0001_init.sql) — yapılandırılmamışsa demo.
  */
 
 export interface BonusCodeRow {
@@ -65,6 +66,80 @@ const DEMO: BonusCodeRow[] = Array.from({ length: 86 }, (_, i) => {
 });
 
 export async function getBonusCodes(q: BonusCodeQuery): Promise<BonusCodeResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      let query = db.from("bonus_codes").select("*", { count: "exact" });
+      if (q.status === "Aktif") query = query.eq("active", true);
+      if (q.status === "Pasif") query = query.eq("active", false);
+      if (q.from) query = query.gte("created_at", q.from);
+      if (q.to) {
+        const to = new Date(q.to);
+        to.setHours(23, 59, 59, 999);
+        query = query.lte("created_at", to.toISOString());
+      }
+      if (q.search) query = query.or(`code.ilike.%${q.search}%,name.ilike.%${q.search}%`);
+
+      const page = Math.max(1, q.page ?? 1);
+      const pageSize = q.pageSize ?? 20;
+      const from = (page - 1) * pageSize;
+
+      const { data, count, error } = await query
+        .order("created_at", { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+
+      const list = data ?? [];
+
+      const [allRes, activeRes] = await Promise.all([
+        db.from("bonus_codes").select("id", { count: "exact", head: true }),
+        db.from("bonus_codes").select("id", { count: "exact", head: true }).eq("active", true),
+      ]);
+
+      // Kullanım sayıları: bonus_grants.bonus_code_id
+      const claims = await Promise.all(
+        list.map((c: { id: string }) =>
+          db
+            .from("bonus_grants")
+            .select("id", { count: "exact", head: true })
+            .eq("bonus_code_id", c.id),
+        ),
+      );
+
+      const rows: BonusCodeRow[] = list.map((c: Record<string, unknown>, i: number) => ({
+        id: String(c.id),
+        code: String(c.code ?? ""),
+        bonus_name: String(c.name ?? ""),
+        // bonus_codes tablosunda kullanım tipi (Tekil/Çoklu/Sınırsız) kolonu yok
+        type: "Sınırsız",
+        max_claims: null,
+        claims: claims[i]?.count ?? 0,
+        status: c.active ? "Aktif" : "Pasif",
+        starts_at: String(c.created_at ?? ""),
+        ends_at: String(c.created_at ?? ""),
+        created_by: "",
+      }));
+
+      const visible = rows.filter((r) => {
+        if (q.type && q.type !== "all" && r.type !== q.type) return false;
+        return true;
+      });
+
+      const all = allRes.count ?? 0;
+      const active = activeRes.count ?? 0;
+
+      return {
+        rows: visible,
+        total: count ?? visible.length,
+        isDemo: false,
+        counts: { all, active, passive: all - active, exhausted: 0 },
+      };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((r) => {
     if (q.status && q.status !== "all" && r.status !== q.status) return false;
     if (q.type && q.type !== "all" && r.type !== q.type) return false;

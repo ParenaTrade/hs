@@ -1,9 +1,26 @@
-import { iso, int, paginate, contains, inRange, type PageSlice } from "./demo";
+import { createServiceClient } from "@/lib/supabase";
+import { NOW, iso, int, paginate, contains, inRange, type PageSlice } from "./demo";
 
 /**
  * Operatörler (/operators) veri katmanı.
- * Supabase: operators tablosu (0001_init.sql) — demo sürümü.
+ * Supabase: operators + activity_logs (0001_init.sql) — yapılandırılmamışsa demo.
  */
+
+/** operator_role (enum) → sayfadaki Türkçe etiket. */
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Süper Admin",
+  finance: "Finans",
+  support: "Canlı Destek",
+  marketing: "Pazarlama",
+  viewer: "Görüntüleyici",
+};
+
+/** Sayfadaki Türkçe etiket → operator_role (enum). */
+const ROLE_VALUES: Record<string, string> = Object.fromEntries(
+  Object.entries(ROLE_LABELS).map(([value, label]) => [label, value]),
+);
+
+const ROLE_LIST = Object.values(ROLE_LABELS);
 
 export interface OperatorRow {
   id: string;
@@ -72,6 +89,91 @@ const DEMO: OperatorRow[] = SEED.map(([username, full_name], i) => {
 });
 
 export async function getOperators(q: OperatorQuery): Promise<OperatorResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      // Son 7 günün işlem sayıları (activity_logs.operator = operators.username)
+      const weekAgo = new Date(NOW - 7 * 86400000).toISOString();
+      const [logsRes, allRes, activeRes, passiveRes] = await Promise.all([
+        db.from("activity_logs").select("operator, created_at").gte("created_at", weekAgo),
+        db.from("operators").select("id", { count: "exact", head: true }),
+        db.from("operators").select("id", { count: "exact", head: true }).eq("active", true),
+        db.from("operators").select("id", { count: "exact", head: true }).eq("active", false),
+      ]);
+      if (logsRes.error) throw logsRes.error;
+
+      const actionCount = new Map<string, number>();
+      for (const l of logsRes.data ?? []) {
+        const key = String((l as { operator?: string }).operator ?? "");
+        actionCount.set(key, (actionCount.get(key) ?? 0) + 1);
+      }
+
+      const all = allRes.count ?? 0;
+      const active = activeRes.count ?? 0;
+      const passive = passiveRes.count ?? 0;
+      const counts = { all, active, passive, suspended: 0 };
+
+      // Şemada "askıya alındı" durumu yok (yalnızca active bayrağı) → boş sonuç
+      if (q.status === "Askıya Alındı") {
+        return { rows: [], total: 0, isDemo: false, counts, roles: ROLE_LIST };
+      }
+
+      let query = db.from("operators").select("*", { count: "exact" });
+      if (q.status === "Pasif") query = query.eq("active", false);
+      if (q.status === "Aktif") query = query.eq("active", true);
+      if (q.role && q.role !== "all") query = query.eq("role", ROLE_VALUES[q.role] ?? q.role);
+      if (q.from) query = query.gte("created_at", q.from);
+      if (q.to) {
+        const to = new Date(q.to);
+        to.setHours(23, 59, 59, 999);
+        query = query.lte("created_at", to.toISOString());
+      }
+      if (q.search) {
+        query = query.or(
+          `username.ilike.%${q.search}%,full_name.ilike.%${q.search}%,email.ilike.%${q.search}%`,
+        );
+      }
+
+      const page = Math.max(1, q.page ?? 1);
+      const pageSize = q.pageSize ?? 20;
+      const from = (page - 1) * pageSize;
+
+      const { data, count, error } = await query
+        .order("created_at", { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+
+      const rows: OperatorRow[] = ((data ?? []) as Record<string, unknown>[]).map((r) => {
+        const username = String(r.username ?? "");
+        const roleKey = String(r.role ?? "");
+        return {
+          id: String(r.id),
+          username,
+          full_name: String(r.full_name ?? ""),
+          email: String(r.email ?? ""),
+          role: ROLE_LABELS[roleKey] ?? roleKey,
+          status: r.active ? "Aktif" : "Pasif",
+          last_login_at: r.last_login_at ? String(r.last_login_at) : null,
+          last_ip: null, // operators tablosunda IP kolonu yok
+          created_at: String(r.created_at ?? ""),
+          two_factor: Boolean(r.totp_enabled),
+          action_count_7d: actionCount.get(username) ?? 0,
+        };
+      });
+
+      return {
+        rows,
+        total: count ?? rows.length,
+        isDemo: false,
+        counts,
+        roles: ROLE_LIST,
+      };
+    } catch {
+      // Supabase hatası → demo veriye düş
+    }
+  }
+
   const filtered = DEMO.filter((o) => {
     if (q.status && q.status !== "all" && o.status !== q.status) return false;
     if (q.role && q.role !== "all" && o.role !== q.role) return false;
