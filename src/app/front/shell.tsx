@@ -293,17 +293,9 @@ export function FrontShell({ children }: { children: ReactNode }) {
         {/* 3 · Ana header */}
         <header className="relative border-b border-[#1c3a5e] bg-[#0d2142]">
           <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-3">
-            {/* Yatay logo kilidi (video logo + marka metni) */}
-            <Link href="/front" className="group flex shrink-0 items-center gap-2.5">
+            {/* Logo (video) — marka metni kaldırıldı, yalnızca görsel logo */}
+            <Link href="/front" className="group flex shrink-0 items-center">
               <Wordmark className="text-[26px]" />
-              <span className="hidden flex-col leading-none xl:flex">
-                <span className="text-[11px] font-black tracking-[0.22em] text-[#e8b84b]">
-                  HERAKLES
-                </span>
-                <span className="text-[11px] font-black tracking-[0.22em] text-[#33e0f2]">
-                  BET
-                </span>
-              </span>
             </Link>
 
             <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
