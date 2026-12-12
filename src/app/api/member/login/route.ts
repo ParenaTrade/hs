@@ -60,10 +60,12 @@ export async function POST(req: Request) {
   if (member.status === "suspended") return err("Hesabınız askıya alınmış.", 403);
   if (member.status === "deleted") return err("Kullanıcı adı veya şifre hatalı.", 401);
 
-  void db
+  // Son giriş bilgisi panelde görünür — güncelleme tamamlanmadan yanıt vermeyelim.
+  const { error: loginErr } = await db
     .from("members")
     .update({ last_login_at: new Date().toISOString(), is_online: true })
     .eq("id", member.id);
+  if (loginErr) console.error("[login] last_login_at:", loginErr);
 
   await setMemberSession({
     sub: member.id,
