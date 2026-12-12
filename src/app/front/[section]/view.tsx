@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, ChevronDown, Copy, Play } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, Play } from "lucide-react";
 import {
   BINGO_ROOMS,
   CASINO_TABLES,
@@ -24,6 +24,8 @@ import {
   VIRTUAL_GAMES,
   type FrontSection,
 } from "@/lib/front-sections";
+import { INFO_PAGE_SLUGS } from "@/lib/info-pages";
+import { usePlayGate } from "@/hooks/use-member-session";
 import { useFront, type SlipItem } from "../shell";
 
 /* ── Köprü ─────────────────────────────────────────────────────────── */
@@ -74,8 +76,34 @@ export function SectionBody({ section }: { section: FrontSection }) {
       {section.kind === "promo" && <PromoBlock />}
       {section.kind === "minigames" && <MinigamesBlock />}
       {section.kind === "manager" && <ManagerBlock section={section} />}
-      {section.kind === "info" && <InfoBlock section={section} />}
+      {section.kind === "info" && (
+        <>
+          {section.slug === "about" && <InfoPagesNav />}
+          <InfoBlock section={section} />
+        </>
+      )}
     </>
+  );
+}
+
+/** Hakkımızda alt sayfa menüsü — /front/info/[slug]. */
+function InfoPagesNav() {
+  return (
+    <section className="rounded-xl border border-[#1c3a5e] bg-[#0d2142] p-4">
+      <h2 className="mb-3 text-[15px] font-bold text-[#e8b84b]">Hakkımızda Alt Sayfaları</h2>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {INFO_PAGE_SLUGS.map((p) => (
+          <Link
+            key={p.slug}
+            href={`/front/info/${p.slug}`}
+            className="group flex items-center justify-between gap-2 rounded-lg border border-[#1c3a5e] bg-[#0a1a30] px-3.5 py-3 text-[13.5px] text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
+          >
+            <span className="truncate">{p.title}</span>
+            <ChevronRight className="size-4 shrink-0 text-[#33e0f2] transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -375,6 +403,7 @@ function SpecialBlock() {
 
 function VirtualBlock() {
   const { notify } = useFront();
+  const { allow } = usePlayGate();
   const [left, setLeft] = useState<number[]>(() => VIRTUAL_GAMES.map((g) => g.seconds));
 
   useEffect(() => {
@@ -403,7 +432,7 @@ function VirtualBlock() {
           <p className="mt-1 text-[13px] text-[#9db4d4]">{g.desc}</p>
           <button
             type="button"
-            onClick={() => notify(`${g.name} müsabakası başlatıldı (demo).`)}
+            onClick={() => allow(() => notify(`${g.name} müsabakası başlatıldı.`))}
             className="mt-4 h-9 w-full rounded-lg bg-[#33e0f2] text-[13px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
           >
             Şimdi Oyna
@@ -424,6 +453,7 @@ interface GameTile {
 
 function CasinoBlock({ section }: { section: FrontSection }) {
   const { notify } = useFront();
+  const { allow } = usePlayGate();
   const [prov, setProv] = useState("Tümü");
 
   const baseGames: GameTile[] =
@@ -479,7 +509,9 @@ function CasinoBlock({ section }: { section: FrontSection }) {
                 <div className="truncate text-[11.5px] text-[#7e97bd]">{g.sub}</div>
                 <button
                   type="button"
-                  onClick={() => notify(`${g.name} yükleniyor… (demo mod)`)}
+                  onClick={() =>
+                    allow(() => notify(`${g.name} yükleniyor…`))
+                  }
                   className="mt-2 h-8 w-full rounded-lg bg-[#33e0f2] text-[12.5px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
                 >
                   Oyna
@@ -497,6 +529,7 @@ function CasinoBlock({ section }: { section: FrontSection }) {
 
 function LiveCasinoBlock() {
   const { notify } = useFront();
+  const { allow } = usePlayGate();
   return (
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {CASINO_TABLES.map((t) => (
@@ -520,7 +553,7 @@ function LiveCasinoBlock() {
             <span className="text-[13px] text-[#9db4d4]">Min. bahis: <b className="text-white">{t.min}</b></span>
             <button
               type="button"
-              onClick={() => notify(`${t.name} masasına bağlanılıyor… (demo)`)}
+              onClick={() => allow(() => notify(`${t.name} masasına bağlanılıyor…`))}
               className="h-9 rounded-lg bg-[#33e0f2] px-4 text-[13px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
             >
               Masaya Katıl
@@ -590,6 +623,7 @@ function PromoBlock() {
 
 function MinigamesBlock() {
   const { notify } = useFront();
+  const { allow } = usePlayGate();
   return (
     <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {MINI_GAMES.map((g) => (
@@ -603,7 +637,7 @@ function MinigamesBlock() {
             <div className="mt-1 text-[12px] leading-snug text-[#7e97bd]">{g.desc}</div>
             <button
               type="button"
-              onClick={() => notify(`${g.name} başlatılıyor… (demo mod)`)}
+              onClick={() => allow(() => notify(`${g.name} başlatılıyor…`))}
               className="mt-3 h-8 w-full rounded-lg bg-[#33e0f2] text-[12.5px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
             >
               Oyna

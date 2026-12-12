@@ -4,13 +4,15 @@
 // anlık bildirim, canlı destek widget'ı ve alt sabit bar.
 // Tüm /front sayfaları bu kabuğu kullanır; içerik children ile gelir.
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowRight,
   Bell,
   ChevronDown,
+  Cherry,
+  Crown,
   Flag,
   Gamepad2,
   Gift,
@@ -18,6 +20,7 @@ import {
   KeyRound,
   LogIn,
   Search,
+  Spade,
   Ticket,
   Timer,
   Trophy,
@@ -34,22 +37,25 @@ import { Wordmark } from "@/components/wordmark";
 
 /* ── Menü verisi (rota bağlantılı) ─────────────────────────────────── */
 
+/** Betkom tarzı ana başlık menüsü */
 const NAV = [
   { label: "Spor Bahisleri", icon: Trophy, href: "/front/sports" },
   { label: "Canlı Bahisler", icon: Timer, href: "/front/live" },
-  { label: "Özel Oranlar", icon: Zap, href: "/front/prelive" },
+  { label: "Özel Oran", icon: Zap, href: "/front/prelive" },
   { label: "Kiron", icon: Gamepad2, href: "/front/virtual" },
+  { label: "Canlı Casino", icon: Spade, href: "/front/live-casino" },
+  { label: "Slot Casino", icon: Cherry, href: "/front/slot" },
+  { label: "Tapking", icon: Crown, href: "/front/tapking" },
 ];
 
 /** “Daha Fazla” açılır menüsü */
 const MORE_MENU = [
-  { label: "Canlı Casino", icon: "spade" as const, href: "/front/live-casino" },
-  { label: "Slot Casino", icon: "cherry" as const, href: "/front/slot" },
-  { label: "Tapking", icon: "gamepad" as const, href: "/front/tapking" },
   { label: "Herakles Manager", icon: "star" as const, href: "/front/manager" },
   { label: "Sanal Süper Lig", icon: "rocket" as const, href: "/front/prelive" },
   { label: "Diğer Oyunlar", icon: "trophy" as const, href: "/front/other" },
   { label: "Promosyonlar", icon: "gift" as const, href: "/front/promotions" },
+  { label: "Sponsorluklarımız", icon: "crown" as const, href: "/front/sponsor" },
+  { label: "Turnuvalar", icon: "ticket" as const, href: "/front/tournaments" },
 ];
 
 /** “Devam” ile açılan ek menü öğeleri */
@@ -58,6 +64,16 @@ const EXTRA_NAV = [
   { label: "E-Spor", icon: Gamepad2, href: "/front/espor" },
   { label: "Turnuvalar", icon: Trophy, href: "/front/tournaments" },
   { label: "Tombala", icon: Zap, href: "/front/tombala" },
+];
+
+/** Başlık altındaki hızlı ikon satırı */
+const ICON_ROW = [
+  { label: "Sanal Süper Lig", icon: Rocket, href: "/front/prelive" },
+  { label: "Özel Oran", icon: Zap, href: "/front/prelive" },
+  { label: "Herakles.io", icon: Gamepad2, href: "/front/io" },
+  { label: "Herakles Manager", icon: Star, href: "/front/manager" },
+  { label: "Sponsorluk", icon: Crown, href: "/front/sponsor" },
+  { label: "Dikkat", icon: Bell, href: "https://t.me/heraklesbetadres" },
 ];
 
 const TOP_LINKS = ["Hakkımızda", "Bayilik Sistemi", "İletişim Kanallarımız", "Turnuvalar"];
@@ -127,6 +143,13 @@ export function FrontShell({ children }: { children: ReactNode }) {
   const clearSlip = () => setSlip([]);
 
   const isActive = (href: string) => pathname === href;
+
+  // Alt sayfalardaki "Canlı Destek" düğmeleri kabuktaki sohbet penceresini açar.
+  useEffect(() => {
+    const open = () => setChatOpen(true);
+    window.addEventListener("hb:open-support", open);
+    return () => window.removeEventListener("hb:open-support", open);
+  }, []);
 
   return (
     <FrontUiCtx.Provider value={{ notify, go, slip, addSlip, clearSlip }}>
@@ -223,39 +246,37 @@ export function FrontShell({ children }: { children: ReactNode }) {
         </div>
 
         {/* 3 · Ana header */}
-        <header className="border-b border-[#1c3a5e] bg-[#0d2142]">
-          <div className="mx-auto flex h-14 max-w-[1240px] items-center gap-6 px-3">
-            <Link href="/front" className="flex items-center">
-              <Wordmark className="text-[22px]" />
+        <header className="relative border-b border-[#1c3a5e] bg-[#0d2142]">
+          <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-3">
+            {/* Yatay logo kilidi (video logo + marka metni) */}
+            <Link href="/front" className="group flex shrink-0 items-center gap-2.5">
+              <Wordmark className="text-[26px]" />
+              <span className="hidden flex-col leading-none xl:flex">
+                <span className="text-[11px] font-black tracking-[0.22em] text-[#e8b84b]">
+                  HERAKLES
+                </span>
+                <span className="text-[11px] font-black tracking-[0.22em] text-[#33e0f2]">
+                  BET
+                </span>
+              </span>
             </Link>
-            <nav className="flex items-center gap-1 overflow-x-auto">
-              <Link
-                href="/front"
-                aria-label="Ana sayfa"
-                className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
-                  pathname === "/front"
-                    ? "bg-[#33e0f2] text-[#061224]"
-                    : "bg-[#1c3a5e] text-[#9db4d4] hover:text-white"
-                }`}
-              >
-                <svg className="size-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                </svg>
-              </Link>
+
+            <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {NAV.map((n) => (
                 <Link
                   key={n.label}
                   href={n.href}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition-colors ${
+                  data-active={isActive(n.href)}
+                  className={`hb-nav flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[13.5px] font-medium transition-colors ${
                     isActive(n.href)
                       ? "bg-white/10 text-white"
                       : "text-[#9db4d4] hover:bg-white/10 hover:text-white"
                   }`}
                 >
-                  <span className="flex size-6 items-center justify-center rounded-full bg-[#1c3a5e]">
+                  <span className="hb-nav-ico flex size-6 items-center justify-center rounded-full bg-[#1c3a5e] text-[#9db4d4]">
                     <n.icon className="size-3.5" />
                   </span>
-                  {n.label}
+                  <span className="hidden lg:inline">{n.label}</span>
                 </Link>
               ))}
               {/* Daha Fazla açılır menüsü */}
@@ -264,32 +285,44 @@ export function FrontShell({ children }: { children: ReactNode }) {
                   type="button"
                   aria-expanded={moreOpen}
                   onClick={() => setMoreOpen((o) => !o)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition-colors ${
+                  className={`hb-nav flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[13.5px] font-medium transition-colors ${
                     moreOpen ? "bg-white/10 text-white" : "text-[#9db4d4] hover:bg-white/10 hover:text-white"
                   }`}
                 >
-                  <span className="flex size-6 items-center justify-center rounded-full bg-[#1c3a5e]">
+                  <span className="hb-nav-ico flex size-6 items-center justify-center rounded-full bg-[#1c3a5e]">
                     <ChevronDown className="size-3.5" />
                   </span>
-                  Daha Fazla
+                  <span className="hidden lg:inline">Daha Fazla</span>
                   <ChevronDown className={`size-3 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
                 </button>
                 {moreOpen && (
-                  <div className="absolute left-0 top-full z-40 mt-2 w-56 rounded-xl border border-[#1c3a5e] bg-[#0d2142] p-2 shadow-[0_16px_40px_rgba(0,0,0,.5)]">
-                    {MORE_MENU.map((m) => {
-                      const Icon = ICON_MAP[m.icon] ?? Star;
-                      return (
-                        <Link
-                          key={m.label}
-                          href={m.href}
-                          onClick={() => setMoreOpen(false)}
-                          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] text-[#9db4d4] transition-colors hover:bg-white/10 hover:text-white"
-                        >
-                          <Icon className="size-4 text-[#33e0f2]" /> {m.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Menüyü kapat"
+                      tabIndex={-1}
+                      onClick={() => setMoreOpen(false)}
+                      className="fixed inset-0 z-30 cursor-default"
+                    />
+                    <div className="absolute left-0 top-full z-40 mt-2 w-60 rounded-xl border border-[#1c3a5e] bg-[#0d2142] p-2 shadow-[0_16px_40px_rgba(0,0,0,.5)]">
+                      {MORE_MENU.map((m) => {
+                        const Icon = ICON_MAP[m.icon] ?? Star;
+                        return (
+                          <Link
+                            key={m.label}
+                            href={m.href}
+                            onClick={() => setMoreOpen(false)}
+                            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] text-[#9db4d4] transition-colors hover:bg-white/10 hover:text-white"
+                          >
+                            <span className="flex size-7 items-center justify-center rounded-full bg-[#1c3a5e] text-[#33e0f2]">
+                              <Icon className="size-4" />
+                            </span>
+                            {m.label}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
               {navExpanded &&
@@ -297,34 +330,73 @@ export function FrontShell({ children }: { children: ReactNode }) {
                   <Link
                     key={n.label}
                     href={n.href}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition-colors ${
+                    className={`hb-nav flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[13.5px] font-medium transition-colors ${
                       isActive(n.href)
                         ? "bg-white/10 text-white"
                         : "text-[#9db4d4] hover:bg-white/10 hover:text-white"
                     }`}
                   >
-                    <span className="flex size-6 items-center justify-center rounded-full bg-[#1c3a5e]">
+                    <span className="hb-nav-ico flex size-6 items-center justify-center rounded-full bg-[#1c3a5e]">
                       <n.icon className="size-3.5" />
                     </span>
-                    {n.label}
+                    <span className="hidden lg:inline">{n.label}</span>
                   </Link>
                 ))}
               <button
                 type="button"
                 onClick={() => setNavExpanded((v) => !v)}
-                className="shrink-0 rounded-full border border-[#1c3a5e] px-3 py-1.5 text-sm font-medium text-[#33e0f2] transition-colors hover:border-[#33e0f2] hover:bg-[#33e0f2]/10"
+                className="shrink-0 rounded-full border border-[#1c3a5e] px-3 py-1.5 text-[13px] font-medium text-[#33e0f2] transition-colors hover:border-[#33e0f2] hover:bg-[#33e0f2]/10"
               >
                 {navExpanded ? "Azalt" : "Devam"}
               </button>
             </nav>
+
+            {/* Zıplayan hediye kutusu rozeti */}
+            <Link
+              href="/front/promotions"
+              aria-label="Promosyonlar — hediye"
+              className="hb-gift group relative flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#e8b84b]/50 bg-gradient-to-b from-[#e8b84b]/25 to-[#e8b84b]/5 shadow-[0_0_18px_rgba(232,184,75,.35)] transition-shadow hover:shadow-[0_0_26px_rgba(232,184,75,.6)]"
+            >
+              <Gift className="size-6 text-[#e8b84b]" />
+              <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-[#f87171] text-[10px] font-black text-white">
+                %
+              </span>
+            </Link>
+
             <button
               type="button"
               onClick={() => notify("Arama kutusu yakında…")}
-              className="ml-auto hidden h-8 w-8 items-center justify-center rounded-full bg-[#1c3a5e] text-[#9db4d4] hover:text-white sm:flex"
+              className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1c3a5e] text-[#9db4d4] hover:text-white sm:flex"
               aria-label="Ara"
             >
               <Search className="size-4" />
             </button>
+          </div>
+
+          {/* Hızlı ikon satırı */}
+          <div className="border-t border-[#1c3a5e]/70 bg-[#0a1a30]/60">
+            <div className="mx-auto flex max-w-[1240px] items-center gap-1 overflow-x-auto px-3 py-1.5">
+              {ICON_ROW.map((it) => {
+                const external = /^https?:\/\//i.test(it.href);
+                const cls =
+                  "flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium text-[#9db4d4] transition-colors hover:bg-white/10 hover:text-white";
+                const inner = (
+                  <>
+                    <it.icon className="size-3.5 text-[#e8b84b]" />
+                    {it.label}
+                  </>
+                );
+                return external ? (
+                  <a key={it.label} href={it.href} target="_blank" rel="noopener noreferrer" className={cls}>
+                    {inner}
+                  </a>
+                ) : (
+                  <Link key={it.label} href={it.href} className={cls}>
+                    {inner}
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         </header>
 

@@ -1,0 +1,809 @@
+"use client";
+
+// Oyuncu paneli — bakiye, para yatır/çek, bonus & freespin, profil,
+// arkadaş davet ve KYC kimlik doğrulama. Veri /api/member/me'den gelir.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BadgePercent,
+  CheckCircle2,
+  Coins,
+  Copy,
+  Gift,
+  IdCard,
+  Loader2,
+  LogOut,
+  Save,
+  ShieldCheck,
+  Spade,
+  UserPlus,
+  Users,
+  Wallet,
+  Zap,
+} from "lucide-react";
+
+interface MemberProfile {
+  id: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  city: string | null;
+  birthDate: string | null;
+  gender: string | null;
+  country: string | null;
+  tckn: string | null;
+  promoCode: string | null;
+  balance: number;
+  vipCode: string | null;
+  status: string;
+  verification: string;
+  phoneVerified: boolean;
+  createdAt: string;
+}
+
+type TabId = "overview" | "deposit" | "withdraw" | "bonus" | "profile" | "invite" | "kyc";
+
+const TABS: { id: TabId; label: string; icon: typeof Wallet }[] = [
+  { id: "overview", label: "Özet", icon: Wallet },
+  { id: "deposit", label: "Para Yatır", icon: ArrowDownLeft },
+  { id: "withdraw", label: "Para Çek", icon: ArrowUpRight },
+  { id: "bonus", label: "Bonus & Freespin", icon: BadgePercent },
+  { id: "profile", label: "Profilim", icon: Users },
+  { id: "invite", label: "Arkadaş Davet", icon: UserPlus },
+  { id: "kyc", label: "KYC Doğrulama", icon: IdCard },
+];
+
+const inputCls =
+  "h-11 w-full rounded-lg border border-[#1c3a5e] bg-[#0a1a30] px-3.5 text-sm text-white outline-none transition-colors placeholder:text-[#5f7ba3] focus:border-[#33e0f2] focus:ring-2 focus:ring-[#33e0f2]/25";
+const labelCls = "mb-1.5 block text-[13px] font-medium text-[#9db4d4]";
+
+const money = (n: number) =>
+  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(n || 0);
+
+export function PanelView() {
+  const router = useRouter();
+  const [member, setMember] = useState<MemberProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<TabId>("overview");
+  const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2600);
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/member/me", { cache: "no-store" });
+      if (res.status === 401) {
+        router.replace("/front/login");
+        return;
+      }
+      const data = await res.json();
+      if (data.ok) setMember(data.member);
+    } catch {
+      /* çevrimdışı — panel yine de açılır */
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function logout() {
+    await fetch("/api/member/logout", { method: "POST" });
+    router.replace("/front");
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-24 text-[#9db4d4]">
+        <Loader2 className="size-5 animate-spin" /> Panel yükleniyor…
+      </div>
+    );
+  }
+
+  if (!member) return null;
+
+  return (
+    <div className="space-y-5">
+      {/* Başlık + bakiye */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1c3a5e] bg-gradient-to-r from-[#123057] to-[#0a1a30] p-4">
+        <div>
+          <p className="text-[13px] text-[#7e97bd]">Hoş geldin,</p>
+          <h1 className="text-xl font-black">{member.username}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="rounded bg-[#33e0f2]/15 px-2 py-0.5 font-bold text-[#33e0f2]">
+              VIP {member.vipCode ?? "BRONZ"}
+            </span>
+            <span
+              className={`rounded px-2 py-0.5 font-bold ${
+                member.phoneVerified
+                  ? "bg-[#4ade80]/15 text-[#4ade80]"
+                  : "bg-[#e8b84b]/15 text-[#e8b84b]"
+              }`}
+            >
+              {member.phoneVerified ? "Telefon Doğrulandı" : "Telefon Bekliyor"}
+            </span>
+            <span
+              className={`rounded px-2 py-0.5 font-bold ${
+                member.verification === "verified"
+                  ? "bg-[#4ade80]/15 text-[#4ade80]"
+                  : member.verification === "rejected"
+                    ? "bg-[#f87171]/15 text-[#f87171]"
+                    : "bg-[#7e97bd]/15 text-[#9db4d4]"
+              }`}
+            >
+              KYC: {kycLabel(member.verification)}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="text-right">
+            <p className="text-[12px] text-[#7e97bd]">Bakiyeniz</p>
+            <p className="text-2xl font-black text-[#e8b84b]">{money(member.balance)}</p>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="flex h-10 items-center gap-1.5 rounded-lg border border-[#1c3a5e] px-3 text-[13px] text-[#9db4d4] transition-colors hover:border-[#f87171] hover:text-[#f87171]"
+          >
+            <LogOut className="size-4" /> Çıkış
+          </button>
+        </div>
+      </div>
+
+      {/* Sekmeler */}
+      <div className="flex gap-1 overflow-x-auto rounded-xl border border-[#1c3a5e] bg-[#0d2142] p-1.5">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors ${
+              tab === t.id
+                ? "bg-[#33e0f2] text-[#061224]"
+                : "text-[#9db4d4] hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <t.icon className="size-4" /> {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-[#1c3a5e] bg-[#0d2142] p-4">
+        {tab === "overview" && (
+          <OverviewTab member={member} notify={notify} onRefresh={load} setBusy={setBusy} busy={busy} />
+        )}
+        {tab === "deposit" && <DepositTab notify={notify} />}
+        {tab === "withdraw" && <WithdrawTab member={member} notify={notify} onRefresh={load} />}
+        {tab === "bonus" && <BonusTab notify={notify} onRefresh={load} />}
+        {tab === "profile" && <ProfileTab member={member} notify={notify} onRefresh={load} />}
+        {tab === "invite" && <InviteTab member={member} notify={notify} />}
+        {tab === "kyc" && <KycTab notify={notify} onRefresh={load} />}
+      </div>
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#33e0f2]/40 bg-[#0f2748] px-4 py-2.5 text-[13px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function kycLabel(v: string) {
+  return v === "verified"
+    ? "Onaylandı"
+    : v === "pending"
+      ? "İnceleniyor"
+      : v === "rejected"
+        ? "Reddedildi"
+        : "Doğrulanmadı";
+}
+
+/* ── Özet ─────────────────────────────────────────────────────────── */
+
+function OverviewTab({
+  member,
+  notify,
+  onRefresh,
+  setBusy,
+  busy,
+}: {
+  member: MemberProfile;
+  notify: (m: string) => void;
+  onRefresh: () => void;
+  setBusy: (b: boolean) => void;
+  busy: boolean;
+}) {
+  const quick = [
+    { label: "Spor Bahsi", icon: Zap, msg: "Spor bahis sayfasına gidiliyor…" },
+    { label: "Canlı Oyun", icon: Spade, msg: "Canlı casino sayfasına gidiliyor…" },
+    { label: "Deneme Bonusu", icon: Gift, msg: "Deneme bonusu talebiniz alındı." },
+    { label: "Slot Oyunları", icon: Coins, msg: "Slot casino sayfasına gidiliyor…" },
+  ];
+
+  async function claimTrial() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/bonus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "trial" }),
+      });
+      const data = await res.json();
+      notify(res.ok ? data.message ?? "Deneme bonusu hesabınıza tanımlandı." : data.error);
+      if (res.ok) onRefresh();
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {quick.map((q) => (
+          <button
+            key={q.label}
+            type="button"
+            onClick={() => (q.label === "Deneme Bonusu" ? void claimTrial() : notify(q.msg))}
+            disabled={busy && q.label === "Deneme Bonusu"}
+            className="flex flex-col items-start gap-2 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4 text-left transition-colors hover:border-[#33e0f2] disabled:opacity-60"
+          >
+            <span className="flex size-9 items-center justify-center rounded-lg bg-[#33e0f2]/15 text-[#33e0f2]">
+              <q.icon className="size-5" />
+            </span>
+            <span className="text-sm font-bold">{q.label}</span>
+            <span className="text-[12px] text-[#7e97bd]">
+              {q.label === "Deneme Bonusu" ? "Tek seferlik · hemen al" : "Hemen oyna"}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4">
+        <h2 className="mb-3 text-[15px] font-bold text-[#e8b84b]">Hesap Durumu</h2>
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <Row k="Kullanıcı adı" v={member.username} />
+          <Row k="E-posta" v={member.email ?? "—"} />
+          <Row k="Telefon" v={member.phone ?? "—"} />
+          <Row k="Ad Soyad" v={[member.firstName, member.lastName].filter(Boolean).join(" ") || "—"} />
+          <Row k="Şehir" v={member.city ?? "—"} />
+          <Row k="Ülke" v={member.country ?? "—"} />
+          <Row k="Üyelik tarihi" v={new Date(member.createdAt).toLocaleDateString("tr-TR")} />
+          <Row k="Promosyon kodu" v={member.promoCode ?? "—"} />
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex justify-between gap-3 border-b border-[#1c3a5e]/60 py-1.5">
+      <dt className="text-[#7e97bd]">{k}</dt>
+      <dd className="text-right font-medium text-white">{v}</dd>
+    </div>
+  );
+}
+
+/* ── Para yatır ───────────────────────────────────────────────────── */
+
+function DepositTab({ notify }: { notify: (m: string) => void }) {
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState("bank");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const value = Number(String(amount).replace(",", "."));
+    if (!value || value <= 0) return notify("Geçerli bir tutar girin.");
+    if (value < 50) return notify("Minimum yatırım tutarı ₺50'dir.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/transaction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "deposit", amount: value, method }),
+      });
+      const data = await res.json();
+      notify(res.ok ? data.message ?? "Yatırım talebiniz alındı." : data.error);
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="max-w-md space-y-3.5">
+      <h2 className="text-[15px] font-bold text-[#e8b84b]">Para Yatır</h2>
+      <div>
+        <label className={labelCls} htmlFor="dp-method">Yöntem</label>
+        <select id="dp-method" value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>
+          <option value="bank">Banka Havalesi / EFT</option>
+          <option value="card">Kredi Kartı</option>
+          <option value="crypto">Kripto (USDT)</option>
+          <option value="wallet">Dijital Cüzdan</option>
+        </select>
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="dp-amount">Tutar (₺)</label>
+        <input
+          id="dp-amount"
+          type="number"
+          min={50}
+          step="0.01"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="Min. 50,00"
+          className={inputCls}
+        />
+      </div>
+      <button
+        type="submit"
+        disabled={busy}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#4ade80] text-sm font-bold text-[#061224] transition-colors hover:bg-[#6ee7a0] disabled:opacity-60"
+      >
+        {busy && <Loader2 className="size-4 animate-spin" />} Yatırım Yap
+      </button>
+      <p className="text-[12px] text-[#7e97bd]">
+        Yatırım onayı genellikle birkaç dakika içinde tamamlanır. Bonus kodunuz varsa Bonus
+        sekmesinden tanımlayın.
+      </p>
+    </form>
+  );
+}
+
+/* ── Para çek ─────────────────────────────────────────────────────── */
+
+function WithdrawTab({
+  member,
+  notify,
+  onRefresh,
+}: {
+  member: MemberProfile;
+  notify: (m: string) => void;
+  onRefresh: () => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [iban, setIban] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const value = Number(String(amount).replace(",", "."));
+    if (!value || value <= 0) return notify("Geçerli bir tutar girin.");
+    if (value > member.balance) return notify("Bakiyeniz yetersiz.");
+    if (value < 100) return notify("Minimum çekim tutarı ₺100'dür.");
+    if (member.verification !== "verified")
+      return notify("Çekim için KYC kimlik doğrulamanızı tamamlamalısınız.");
+    if (!iban.trim()) return notify("IBAN zorunludur.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/transaction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "withdrawal", amount: value, iban: iban.trim() }),
+      });
+      const data = await res.json();
+      notify(res.ok ? data.message ?? "Çekim talebiniz alındı." : data.error);
+      if (res.ok) {
+        setAmount("");
+        onRefresh();
+      }
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="max-w-md space-y-3.5">
+      <h2 className="text-[15px] font-bold text-[#e8b84b]">Para Çek</h2>
+      <div className="rounded-lg border border-[#1c3a5e] bg-[#0a1a30] px-3 py-2 text-[13px] text-[#9db4d4]">
+        Kullanılabilir bakiye:{" "}
+        <span className="font-bold text-[#e8b84b]">{money(member.balance)}</span>
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="wd-amount">Tutar (₺)</label>
+        <input
+          id="wd-amount"
+          type="number"
+          min={100}
+          step="0.01"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="Min. 100,00"
+          className={inputCls}
+        />
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="wd-iban">IBAN</label>
+        <input
+          id="wd-iban"
+          type="text"
+          value={iban}
+          onChange={(e) => setIban(e.target.value.toUpperCase())}
+          placeholder="TR00 0000 0000 0000 0000 0000 00"
+          className={inputCls}
+        />
+      </div>
+      <button
+        type="submit"
+        disabled={busy}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#33e0f2] text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:opacity-60"
+      >
+        {busy && <Loader2 className="size-4 animate-spin" />} Çekim Talebi Oluştur
+      </button>
+      <p className="text-[12px] text-[#7e97bd]">
+        Güvenliğiniz için çekim işlemleri KYC doğrulaması tamamlanmış hesaplarda yapılır.
+      </p>
+    </form>
+  );
+}
+
+/* ── Bonus & Freespin ─────────────────────────────────────────────── */
+
+function BonusTab({
+  notify,
+  onRefresh,
+}: {
+  notify: (m: string) => void;
+  onRefresh: () => void;
+}) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(action: "code" | "freespin") {
+    if (action === "code" && !code.trim()) return notify("Bonus kodu girin.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/bonus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, code: code.trim() }),
+      });
+      const data = await res.json();
+      notify(res.ok ? data.message ?? "İşlem tamamlandı." : data.error);
+      if (res.ok) {
+        setCode("");
+        onRefresh();
+      }
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="max-w-md space-y-4">
+      <h2 className="text-[15px] font-bold text-[#e8b84b]">Bonus & Freespin</h2>
+
+      <div className="space-y-3 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4">
+        <div>
+          <label className={labelCls} htmlFor="bn-code">Bonus Kodu</label>
+          <input
+            id="bn-code"
+            type="text"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="Örn. HOSGELDIN100"
+            className={inputCls}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => void submit("code")}
+          disabled={busy}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#e8b84b] text-sm font-bold text-[#061224] transition-colors hover:bg-[#f2c966] disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <BadgePercent className="size-4" />}
+          Bonusu Al
+        </button>
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4">
+        <div>
+          <p className="text-sm font-bold">Ücretsiz Dönüş (Freespin)</p>
+          <p className="mt-1 text-[12.5px] text-[#7e97bd]">
+            Hesabınıza tanımlı freespin varsa tek tıkla aktifleştirin.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void submit("freespin")}
+          disabled={busy}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#33e0f2] text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Gift className="size-4" />}
+          Freespin Al
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ── Profil ───────────────────────────────────────────────────────── */
+
+function ProfileTab({
+  member,
+  notify,
+  onRefresh,
+}: {
+  member: MemberProfile;
+  notify: (m: string) => void;
+  onRefresh: () => void;
+}) {
+  const [form, setForm] = useState({
+    firstName: member.firstName ?? "",
+    lastName: member.lastName ?? "",
+    email: member.email ?? "",
+    phone: member.phone ?? "",
+    city: member.city ?? "",
+    country: member.country ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (form.firstName.trim().length < 2) return notify("Ad en az 2 karakter olmalı.");
+    if (form.lastName.trim().length < 2) return notify("Soyad en az 2 karakter olmalı.");
+    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email))
+      return notify("Geçerli bir e-posta girin.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      notify(res.ok ? "Profiliniz güncellendi." : data.error);
+      if (res.ok) onRefresh();
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  return (
+    <form onSubmit={save} className="max-w-lg space-y-3.5">
+      <h2 className="text-[15px] font-bold text-[#e8b84b]">Profilimi Düzenle</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="pf-first">Ad</label>
+          <input id="pf-first" value={form.firstName} onChange={set("firstName")} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="pf-last">Soyad</label>
+          <input id="pf-last" value={form.lastName} onChange={set("lastName")} className={inputCls} />
+        </div>
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="pf-email">E-posta</label>
+        <input id="pf-email" type="email" value={form.email} onChange={set("email")} className={inputCls} />
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="pf-phone">Telefon</label>
+        <input id="pf-phone" value={form.phone} onChange={set("phone")} className={inputCls} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="pf-city">Şehir</label>
+          <input id="pf-city" value={form.city} onChange={set("city")} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="pf-country">Ülke</label>
+          <input id="pf-country" value={form.country} onChange={set("country")} className={inputCls} />
+        </div>
+      </div>
+      <button
+        type="submit"
+        disabled={busy}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#33e0f2] text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+        Kaydet
+      </button>
+      <p className="text-[12px] text-[#7e97bd]">
+        Kullanıcı adı, T.C. kimlik no ve doğum tarihi güvenlik nedeniyle değiştirilemez.
+      </p>
+    </form>
+  );
+}
+
+/* ── Arkadaş davet ────────────────────────────────────────────────── */
+
+function InviteTab({ member, notify }: { member: MemberProfile; notify: (m: string) => void }) {
+  const link = `${window.location.origin}/front/login?mode=register&ref=${member.username}`;
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      notify("Davet bağlantısı kopyalandı.");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      notify("Kopyalanamadı, bağlantıyı elle kopyalayın.");
+    }
+  }
+
+  return (
+    <div className="max-w-lg space-y-4">
+      <h2 className="text-[15px] font-bold text-[#e8b84b]">Arkadaşını Davet Et</h2>
+      <p className="text-[13px] text-[#9db4d4]">
+        Arkadaşınız sizin bağlantınızla kayıt olup yatırım yaptığında referans ödülünüz
+        otomatik olarak hesabınıza tanımlanır.
+      </p>
+      <div className="flex gap-2">
+        <input
+          readOnly
+          value={link}
+          aria-label="Davet bağlantısı"
+          className="h-11 flex-1 rounded-lg border border-[#1c3a5e] bg-[#0a1a30] px-3.5 text-[13px] text-[#9db4d4] outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => void copy()}
+          className="flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[#e8b84b] px-4 text-[13px] font-bold text-[#061224] transition-colors hover:bg-[#f2c966]"
+        >
+          {copied ? <CheckCircle2 className="size-4" /> : <Copy className="size-4" />} Kopyala
+        </button>
+      </div>
+      <div className="rounded-xl border border-[#1c3a5e] bg-[#0a1a30] p-4 text-[13px] text-[#7e97bd]">
+        <p className="mb-2 font-bold text-white">Nasıl çalışır?</p>
+        <ol className="list-inside list-decimal space-y-1">
+          <li>Bağlantını kopyala ve arkadaşına gönder.</li>
+          <li>Arkadaşın bağlantı üzerinden üye olur.</li>
+          <li>İlk yatırımında ödülün otomatik hesabına geçer.</li>
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+/* ── KYC ──────────────────────────────────────────────────────────── */
+
+function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh: () => void }) {
+  const [front, setFront] = useState<File | null>(null);
+  const [back, setBack] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const frontRef = useRef<HTMLInputElement>(null);
+  const backRef = useRef<HTMLInputElement>(null);
+
+  const MAX = 5 * 1024 * 1024; // 5 MB
+
+  function pick(which: "front" | "back", file: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return notify("Yalnızca görsel dosyası yükleyin.");
+    if (file.size > MAX) return notify("Dosya en fazla 5 MB olabilir.");
+    if (which === "front") setFront(file);
+    else setBack(file);
+  }
+
+  async function submit() {
+    if (!front || !back) return notify("Kimlik ön ve arka yüzünü yükleyin.");
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("front", front);
+      fd.append("back", back);
+      const res = await fetch("/api/member/kyc", { method: "POST", body: fd });
+      const data = await res.json();
+      notify(res.ok ? data.message ?? "Belgeleriniz incelemeye alındı." : data.error);
+      if (res.ok) {
+        setFront(null);
+        setBack(null);
+        if (frontRef.current) frontRef.current.value = "";
+        if (backRef.current) backRef.current.value = "";
+        onRefresh();
+      }
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="max-w-lg space-y-4">
+      <h2 className="flex items-center gap-2 text-[15px] font-bold text-[#e8b84b]">
+        <ShieldCheck className="size-4" /> KYC Kimlik Doğrulama
+      </h2>
+      <p className="text-[13px] text-[#9db4d4]">
+        Para çekme işlemlerini açabilmek için kimliğinizin ön ve arka yüzünü yükleyin.
+        Belgeleriniz yalnızca doğrulama amacıyla saklanır.
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FileDrop
+          id="kyc-front"
+          label="Kimlik Ön Yüz"
+          file={front}
+          inputRef={frontRef}
+          onPick={(f) => pick("front", f)}
+        />
+        <FileDrop
+          id="kyc-back"
+          label="Kimlik Arka Yüz"
+          file={back}
+          inputRef={backRef}
+          onPick={(f) => pick("back", f)}
+        />
+      </div>
+
+      <button
+        type="button"
+        onClick={() => void submit()}
+        disabled={busy || !front || !back}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#4ade80] text-sm font-bold text-[#061224] transition-colors hover:bg-[#6ee7a0] disabled:opacity-50"
+      >
+        {busy && <Loader2 className="size-4 animate-spin" />} Doğrulamayı Gönder
+      </button>
+
+      <p className="text-[12px] text-[#7e97bd]">
+        Kabul edilen formatlar: JPG, PNG, WEBP · En fazla 5 MB.
+      </p>
+    </div>
+  );
+}
+
+function FileDrop({
+  id,
+  label,
+  file,
+  inputRef,
+  onPick,
+}: {
+  id: string;
+  label: string;
+  file: File | null;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onPick: (f: File | null) => void;
+}) {
+  return (
+    <div>
+      <label className={labelCls} htmlFor={id}>{label}</label>
+      <label
+        htmlFor={id}
+        className="flex h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[#1c3a5e] bg-[#0a1a30] px-3 text-center transition-colors hover:border-[#33e0f2]"
+      >
+        <IdCard className="size-6 text-[#5f7ba3]" />
+        <span className="text-[12.5px] text-[#9db4d4]">
+          {file ? file.name : "Görsel seçmek için tıklayın"}
+        </span>
+        {file && <span className="text-[11px] text-[#4ade80]">{(file.size / 1024).toFixed(0)} KB</span>}
+      </label>
+      <input
+        id={id}
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={(e) => onPick(e.target.files?.[0] ?? null)}
+      />
+    </div>
+  );
+}
