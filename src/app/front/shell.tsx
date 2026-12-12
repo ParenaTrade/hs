@@ -501,7 +501,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
               </div>
               <div className="mt-4 flex gap-2">
                 <Link
-                  href="/front/affiliate"
+                  href="/front/info/bayilik-sistemi"
                   className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#1c3a5e] px-3 py-2 text-[13px] font-medium text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
                 >
                   <Star className="size-3.5" /> Bayi &amp; Ortaklık

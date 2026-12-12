@@ -4,12 +4,12 @@
 // "http" ile başlayan değerler yeni sekmede açılır (örn. Telegram).
 
 export const LABEL_ROUTES: Record<string, string> = {
-  /* Üst bar / alt bilgi */
-  Hakkımızda: "/front/info/lisans-ve-yasal-bilgiler",
-  "Bayilik Sistemi": "/front/affiliate",
-  Bayilik: "/front/affiliate",
-  Affiliate: "/front/affiliate",
-  "İletişim Kanallarımız": "/front/contact",
+  /* Üst bar / alt bilgi — Hakkımızda alt sayfaları (info) */
+  Hakkımızda: "/front/info/hakkimizda",
+  "Bayilik Sistemi": "/front/info/bayilik-sistemi",
+  Bayilik: "/front/info/bayilik-sistemi",
+  Affiliate: "/front/info/bayilik-sistemi",
+  "İletişim Kanallarımız": "/front/info/iletisim",
   İletişim: "/front/contact",
   Turnuvalar: "/front/tournaments",
   SSS: "/front/faq",
@@ -49,10 +49,10 @@ export const LABEL_ROUTES: Record<string, string> = {
   "Mobil Uygulama": "/front/app",
   "Mobil Uygulamalar": "/front/app",
 
-  /* Yasal / bilgi sayfaları */
-  "Lisans ve Güvenlik": "/front/license",
-  "Sorumlu Oyun": "/front/responsible",
-  "Kullanım Şartları": "/front/terms",
+  /* Yasal / bilgi sayfaları — info alanına bağlanır */
+  "Lisans ve Güvenlik": "/front/info/lisans-ve-yasal-bilgiler",
+  "Sorumlu Oyun": "/front/info/sorumlu-bahis",
+  "Kullanım Şartları": "/front/info/kullanim-sartlari",
   "Gizlilik Politikası": "/front/privacy",
 
   /* Hakkımızda alt sayfaları (/front/info/[slug]) */
