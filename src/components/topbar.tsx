@@ -8,10 +8,17 @@ import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { Menu, Search, Bell, Sun, Moon, Monitor, ChevronRight, ChevronDown, LogOut, LockKeyhole } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { initialsOf } from "@/hooks/use-session-info";
 
 interface TopbarProps {
   onMenuClick: () => void;
   onlineCount?: number;
+  operator?: {
+    displayName: string;
+    email: string | null;
+    roleLabel: string;
+    username: string;
+  } | null;
 }
 
 const NOTIFICATIONS = [
@@ -21,7 +28,7 @@ const NOTIFICATIONS = [
   { id: "n4", text: "Destek talebi 12 saattir yanıtsız: @marie34.", href: "/support" },
 ];
 
-export function Topbar({ onMenuClick, onlineCount = 0 }: TopbarProps) {
+export function Topbar({ onMenuClick, onlineCount = 0, operator = null }: TopbarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
@@ -154,11 +161,13 @@ export function Topbar({ onMenuClick, onlineCount = 0 }: TopbarProps) {
           className="flex h-9 items-center gap-2 rounded-lg border border-line pl-1.5 pr-2.5 hover:bg-fill-1"
         >
           <span className="flex size-7 items-center justify-center rounded-full bg-primary-soft text-[11px] font-bold text-primary">
-            AD
+            {initialsOf(operator?.displayName || operator?.username || "?")}
           </span>
           <span className="hidden text-left leading-tight sm:block">
-            <span className="block text-[13px] font-medium text-fg">Akın DOGRU</span>
-            <span className="block text-[11px] text-fg-muted">Operatör</span>
+            <span className="block text-[13px] font-medium text-fg">
+              {operator?.displayName || operator?.username || "Operatör"}
+            </span>
+            <span className="block text-[11px] text-fg-muted">{operator?.roleLabel ?? "Operatör"}</span>
           </span>
           <ChevronDown className="hidden size-3.5 text-fg-faint sm:block" />
         </button>
@@ -168,9 +177,11 @@ export function Topbar({ onMenuClick, onlineCount = 0 }: TopbarProps) {
             <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} aria-hidden />
             <div className="absolute right-0 top-11 z-50 w-56 overflow-hidden rounded-xl border border-line bg-surface py-1.5 shadow-modal">
               <div className="border-b border-line px-3.5 pb-2.5 pt-1.5">
-                <div className="truncate text-sm font-medium text-fg">Akın DOGRU</div>
+                <div className="truncate text-sm font-medium text-fg">
+                  {operator?.displayName || operator?.username || "Operatör"}
+                </div>
                 <div className="truncate text-[12.5px] text-fg-muted">
-                  akin@heraklesbet.com · Operatör
+                  {operator?.email ?? "—"} · {operator?.roleLabel ?? "Operatör"}
                 </div>
               </div>
               <Link

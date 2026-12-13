@@ -10,13 +10,18 @@ import type { DashboardData } from "@/lib/data/dashboard";
 
 const PERIODS = ["Bugün", "Dün", "Bu hafta", "Bu ay", "Özel"] as const;
 
-export function DashboardView({ data }: { data: DashboardData }) {
+export function DashboardView({ data, userName = null }: { data: DashboardData; userName?: string | null }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>("Bugün");
   const [refreshing, setRefreshing] = useState(false);
   const [today, setToday] = useState("");
+  const [greeting, setGreeting] = useState("Merhaba");
 
   useEffect(() => {
     setToday(new Date().toLocaleDateString("tr-TR"));
+    const hour = new Date().getHours();
+    setGreeting(
+      hour < 6 ? "İyi geceler" : hour < 12 ? "Günaydın" : hour < 18 ? "İyi günler" : "İyi akşamlar",
+    );
   }, []);
 
   function refresh() {
@@ -35,7 +40,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-fg sm:text-2xl">
-            İyi akşamlar, Akın
+            {greeting}, {userName ?? "Operatör"}
           </h1>
           <p className="mt-1 text-sm text-fg-muted">
             Günün özeti, bekleyen işler ve finansal akış.

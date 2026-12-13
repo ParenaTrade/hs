@@ -5,15 +5,17 @@ import { usePathname } from "next/navigation";
 import { MENU, ITEM_ICONS } from "@/lib/menu";
 import { useTheme } from "@/components/theme-provider";
 import { X, Sun, Moon, Monitor } from "lucide-react";
+import { initialsOf, type SessionInfo } from "@/hooks/use-session-info";
 
 interface SidebarProps {
   open: boolean;
   onClose: () => void;
   pending?: Record<string, number>;
+  operator?: SessionInfo | null;
 }
 
 /** Koyu sidebar — masaüstünde sabit, mobilde sheet. */
-export function Sidebar({ open, onClose, pending = {} }: SidebarProps) {
+export function Sidebar({ open, onClose, pending = {}, operator = null }: SidebarProps) {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
 
@@ -125,11 +127,15 @@ export function Sidebar({ open, onClose, pending = {} }: SidebarProps) {
           </div>
           <div className="flex items-center gap-2.5 px-1">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary">
-              AD
+              {initialsOf(operator?.displayName || operator?.username || "?")}
             </span>
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-[13px] font-medium">Akın DOGRU</div>
-              <div className="truncate text-[11.5px] text-sidebar-fg-muted">Operatör</div>
+              <div className="truncate text-[13px] font-medium">
+                {operator?.displayName || operator?.username || "Operatör"}
+              </div>
+              <div className="truncate text-[11.5px] text-sidebar-fg-muted">
+                {operator?.roleLabel ?? "Operatör"}
+              </div>
             </div>
           </div>
         </div>

@@ -9,34 +9,10 @@ import { SettingsCard, Field, TextInput, Toggle, Select, SaveBar } from "@/compo
 import { FormModal, validateFields, type FieldDef } from "@/components/ui/form-modal";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
+import { formatDateTime } from "@/lib/format";
+import type { ScratchData, ScratchPrize } from "@/lib/data/scratch";
 
-interface Prize {
-  id: string;
-  key: string;
-  label: string;
-  amount: number;
-  weight: number;
-  color: string;
-  grand: boolean;
-  active: boolean;
-  order: number;
-  win_pct: number;
-}
-
-const PRIZES: Prize[] = [
-  { id: "p1", key: "JACKPOT", label: "Grand Ödül", amount: 500000, weight: 1, color: "#fbc823", grand: true, active: true, order: 10, win_pct: 0.01 },
-  { id: "p2", key: "BIG", label: "Büyük Ödül", amount: 25000, weight: 5, color: "#1fe1ff", grand: false, active: true, order: 20, win_pct: 0.05 },
-  { id: "p3", key: "MID", label: "Orta Ödül", amount: 5000, weight: 20, color: "#6adca5", grand: false, active: true, order: 30, win_pct: 0.2 },
-  { id: "p4", key: "SMALL", label: "Küçük Ödül", amount: 500, weight: 40, color: "#a78bfa", grand: false, active: true, order: 40, win_pct: 0.4 },
-  { id: "p5", key: "TRY", label: "Tekrar Dene", amount: 0, weight: 34, color: "#959595", grand: false, active: true, order: 50, win_pct: 34 },
-];
-
-const TICKETS = [
-  { id: "t1", code: "KZ-8841201", member: "@kral34", prize: "Orta Ödül", amount: 5000, status: "Kazandı", created: "07.12.2026 14:22" },
-  { id: "t2", code: "KZ-8841202", member: "@aslan06", prize: "Tekrar Dene", amount: 0, status: "Kaybetti", created: "07.12.2026 14:18" },
-  { id: "t3", code: "KZ-8841203", member: "@prenses", prize: "Küçük Ödül", amount: 500, status: "Kazandı", created: "07.12.2026 14:05" },
-  { id: "t4", code: "KZ-8841204", member: "@shooter55", prize: "Tekrar Dene", amount: 0, status: "Kaybetti", created: "07.12.2026 13:57" },
-];
+type Prize = ScratchPrize;
 
 const PRIZE_FIELDS: FieldDef[] = [
   {
@@ -70,12 +46,12 @@ const PRIZE_FIELDS: FieldDef[] = [
   },
 ];
 
-export function KaziKazanView() {
+export function KaziKazanView({ initial }: { initial: ScratchData }) {
   const toast = useToast();
-  const [enabled, setEnabled] = useState(true);
-  const [ticketPrice, setTicketPrice] = useState("100");
-  const [dailyLimit, setDailyLimit] = useState("10");
-  const [prizes, setPrizes] = useState(PRIZES);
+  const [enabled, setEnabled] = useState(initial.active);
+  const [ticketPrice, setTicketPrice] = useState(String(initial.ticketPrice));
+  const [dailyLimit, setDailyLimit] = useState(String(initial.dailyLimit));
+  const [prizes, setPrizes] = useState<Prize[]>(initial.prizes);
   const [member, setMember] = useState("");
   const [prizeKey, setPrizeKey] = useState("SMALL");
 
@@ -174,7 +150,7 @@ export function KaziKazanView() {
         <Stat label="Bilet fiyatı" value={`₺${ticketPrice}`} />
         <Stat label="Günlük limit" value={dailyLimit} />
         <Stat label="Aktif ödül" value={prizes.filter((p) => p.active).length} />
-        <Stat label="Son bilet" value={TICKETS.length} />
+        <Stat label="Son bilet" value={initial.tickets.length} />
       </div>
 
       <SettingsCard title="Genel Ayarlar" description="Kazı kazan modülünün genel davranışı.">
@@ -323,7 +299,7 @@ export function KaziKazanView() {
               </tr>
             </thead>
             <tbody>
-              {TICKETS.map((t) => (
+              {initial.tickets.map((t) => (
                 <tr key={t.id} className="border-t border-line">
                   <td className="px-3 py-3 font-mono text-[12.5px] text-fg-secondary">{t.code}</td>
                   <td className="px-3 py-3 font-medium text-fg">{t.member}</td>
@@ -332,7 +308,7 @@ export function KaziKazanView() {
                   <td className="px-3 py-3">
                     <Badge tone={t.status === "Kazandı" ? "success" : "neutral"}>{t.status}</Badge>
                   </td>
-                  <td className="px-3 py-3 whitespace-nowrap text-[12.5px] text-fg-muted">{t.created}</td>
+                  <td className="px-3 py-3 whitespace-nowrap text-[12.5px] text-fg-muted">{formatDateTime(t.created)}</td>
                 </tr>
               ))}
             </tbody>

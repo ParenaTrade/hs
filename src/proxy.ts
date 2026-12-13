@@ -12,8 +12,12 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.url ? new URL(request.url) : request.nextUrl;
 
   // Madde 1: Kök adres (/) doğrudan oyuncu ana sayfasına açılır.
+  // Operatör oturumu varsa istisna: admin Panel (/) panel iskeletiyle açılır.
   if (pathname === "/") {
-    return NextResponse.redirect(new URL("/front", request.url));
+    const operator = decodeSession(request.cookies.get("backoffice-session")?.value);
+    if (!operator) {
+      return NextResponse.redirect(new URL("/front", request.url));
+    }
   }
 
   const isPublic =

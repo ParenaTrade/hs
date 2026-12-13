@@ -96,7 +96,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     from.setDate(today.getDate() - 13);
     const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-    const [txns, pendingKyc, totals, recent, members] = await Promise.all([
+    const [txns, pendingKyc, totals, recent, members, depPending, wdPending, online] = await Promise.all([
       db
         .from("transactions")
         .select("type,status,amount,try_amount,created_at")
@@ -107,6 +107,9 @@ export async function getDashboardData(): Promise<DashboardData> {
       db.from("members").select("balance"),
       db.from("activity_logs").select("*").order("created_at", { ascending: false }).limit(10),
       db.from("members").select("id", { count: "exact", head: true }),
+      db.from("transactions").select("id", { count: "exact", head: true }).eq("type", "deposit").eq("status", "pending"),
+      db.from("transactions").select("id", { count: "exact", head: true }).eq("type", "withdrawal").eq("status", "pending"),
+      db.from("members").select("id", { count: "exact", head: true }).eq("is_online", true),
     ]);
 
     if (txns.error) return buildDemo();
@@ -140,10 +143,10 @@ export async function getDashboardData(): Promise<DashboardData> {
       },
       cashflow: cashflow.map((c) => ({ ...c, day: c.day.slice(8, 10) + "." + c.day.slice(5, 7) })),
       pending: {
-        deposits: 0,
-        withdrawals: 0,
+        deposits: depPending.count ?? 0,
+        withdrawals: wdPending.count ?? 0,
         kyc: pendingKyc.count ?? 0,
-        support: 0,
+        support: 0, // support_tickets tablosu eklendiğinde gerçek sayıya çevrilir
       },
       totals: {
         memberBalance: balanceRows.reduce((s, r) => s + Number(r.balance ?? 0), 0),
@@ -151,7 +154,7 @@ export async function getDashboardData(): Promise<DashboardData> {
         openRisk: 0,
         openBets: 0,
         members: members.count ?? 0,
-        online: 0,
+        online: online.count ?? 0,
       },
       topGames: [],
       providerShare: [],

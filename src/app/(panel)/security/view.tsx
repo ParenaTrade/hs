@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, ShieldCheck, Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -9,17 +10,9 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/format";
+import type { AdminSession, SecurityData } from "@/lib/data/security";
 
-interface Session {
-  id: string;
-  device: string;
-  browser: string;
-  ip: string;
-  location: string;
-  last_seen: string;
-  opened_at: string;
-  current: boolean;
-}
+type Session = AdminSession;
 
 const BACKUP_CODES = [
   "4F9K-2M1X", "8QJ3-R7VA", "B2WN-6YTD",
@@ -27,49 +20,67 @@ const BACKUP_CODES = [
   "K9AU-5JWB", "P1YC-8REZ",
 ];
 
-const SESSIONS: Session[] = [
-  {
-    id: "s1",
-    device: "Windows 11",
-    browser: "Chrome 131",
-    ip: "88.245.12.4",
-    location: "İstanbul, TR",
-    last_seen: "2026-12-07T14:42:00",
-    opened_at: "2026-12-07T09:15:00",
-    current: true,
-  },
-  {
-    id: "s2",
-    device: "iPhone 15",
-    browser: "Safari 18",
-    ip: "212.98.33.7",
-    location: "İzmir, TR",
-    last_seen: "2026-12-07T13:58:00",
-    opened_at: "2026-12-06T21:04:00",
-    current: false,
-  },
-  {
-    id: "s3",
-    device: "MacBook Pro",
-    browser: "Firefox 133",
-    ip: "78.180.44.12",
-    location: "Ankara, TR",
-    last_seen: "2026-12-05T17:20:00",
-    opened_at: "2026-12-05T08:47:00",
-    current: false,
-  },
-];
-
-export function SecurityView() {
+export function SecurityView({ data }: { data: SecurityData }) {
   const toast = useToast();
-  const [sessions, setSessions] = useState<Session[]>(SESSIONS);
+  const router = useRouter();
+  const [sessions, setSessions] = useState<Session[]>(data.sessions);
+  const [busy, setBusy] = useState(false);
   const [closeAllOpen, setCloseAllOpen] = useState(false);
   const [twoFaCode, setTwoFaCode] = useState("");
   const [backupOpen, setBackupOpen] = useState(false);
+  const [secret, setSecret] = useState(data.totpSecret ?? "");
+  const [enabled, setEnabled] = useState(data.totpEnabled);
 
-  const closeSession = (s: Session) => {
+  /** Anahtar yoksa üret, varsa girilen kodu doğrula ve 2FA'yı aç. */
+  const setupOrVerify = async () => {
+    if (!secret) {
+      const res = await call("totp-setup");
+      if (!res) return;
+      const payload = res as { secret?: string };
+      if (payload.secret) setSecret(payload.secret);
+      toast.success("Doğrulama anahtarı oluşturuldu. Şimdi kodu girin.");
+      return;
+    }
+    if (!/^\d{6}$/.test(twoFaCode)) {
+      toast.error("6 haneli doğrulama kodu girin.");
+      return;
+    }
+    const res = await call("totp-verify", { code: twoFaCode });
+    if (!res) return;
+    setEnabled(true);
+    setTwoFaCode("");
+    toast.success(res.message ?? "İki faktörlü doğrulama etkinleştirildi.");
+    router.refresh();
+  };
+
+  /** Güvenlik işlemlerini backend'e gönderir. */
+  async function call(action: string, extra: Record<string, unknown> = {}) {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/security", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...extra }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        toast.error(payload.error ?? "İşlem başarısız oldu.");
+        return null;
+      }
+      return payload as { ok: true; message?: string };
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const closeSession = async (s: Session) => {
+    const res = await call("close-session", { id: s.id });
+    if (!res) return;
     setSessions((prev) => prev.filter((x) => x.id !== s.id));
-    toast.success(`${s.device} oturumu kapatıldı.`);
+    toast.success(res.message ?? `${s.device} oturumu kapatıldı.`);
   };
 
   const columns: Column<Session>[] = [
@@ -127,7 +138,11 @@ export function SecurityView() {
         title="Güvenlik (2FA)"
         countLabel="yönetici güvenliği"
         description="İki faktörlü doğrulama kurulumu ve açık oturum yönetimi."
-        action={<Badge tone="success">2FA Açık</Badge>}
+        action={
+          <Badge tone={enabled ? "success" : "warning"}>
+            {enabled ? "2FA Açık" : "2FA Kapalı"}
+          </Badge>
+        }
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -140,9 +155,19 @@ export function SecurityView() {
               QR
             </div>
             <div className="min-w-0 flex-1">
-              <div className="font-mono text-[13px] text-fg">JBSWY3DPEHPK3PXP</div>
+              <div className="font-mono text-[13px] text-fg break-all">
+                {secret
+                  ? data.totpEnabled && secret === data.totpSecret
+                    ? `•••• •••• •••• ${secret.slice(-4)}`
+                    : secret
+                  : "Henüz anahtar oluşturulmadı"}
+              </div>
               <div className="mt-1 text-[12.5px] text-fg-muted">
-                Kodu Authenticator uygulamanızla tarayın veya anahtarı elle girin.
+                {data.totpEnabled
+                  ? "2FA etkin. Doğrulama gerektiren işlemlerde uygulamanızın kodunu girin."
+                  : secret
+                    ? "Kodu Authenticator uygulamanızla tarayın veya anahtarı elle girin."
+                    : "Kurulum için önce doğrulama anahtarını oluşturun."}
               </div>
             </div>
           </div>
@@ -152,17 +177,11 @@ export function SecurityView() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (!/^\d{6}$/.test(twoFaCode)) {
-                  toast.error("6 haneli doğrulama kodu girin.");
-                  return;
-                }
-                toast.success("İki faktörlü doğrulama yeniden doğrulandı (demo).");
-                setTwoFaCode("");
-              }}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
+              disabled={busy}
+              onClick={() => void setupOrVerify()}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-60"
             >
-              <ShieldCheck className="size-4" /> 2FA Kur
+              <ShieldCheck className="size-4" /> {enabled ? "2FA Doğrula" : "2FA Kur"}
             </button>
             <button
               type="button"
@@ -181,15 +200,19 @@ export function SecurityView() {
           <ul className="space-y-2 text-[13px] text-fg-secondary">
             <li className="flex items-center justify-between rounded-lg bg-sunken px-4 py-2.5">
               <span>Son giriş</span>
-              <span className="font-medium text-fg">07.12.2026 09:15 · İstanbul</span>
+              <span className="font-medium text-fg">
+                {data.lastLoginAt ? formatDateTime(data.lastLoginAt) : "—"}
+              </span>
             </li>
             <li className="flex items-center justify-between rounded-lg bg-sunken px-4 py-2.5">
-              <span>Başarısız giriş denemesi (30g)</span>
-              <span className="font-medium text-fg">2</span>
+              <span>Açık oturum</span>
+              <span className="font-medium text-fg">{data.sessionCount}</span>
             </li>
             <li className="flex items-center justify-between rounded-lg bg-sunken px-4 py-2.5">
               <span>Şifre değişikliği</span>
-              <span className="font-medium text-fg">14.11.2026</span>
+              <span className="font-medium text-fg">
+                {data.passwordChangedAt ? formatDateTime(data.passwordChangedAt) : "—"}
+              </span>
             </li>
           </ul>
           <button
@@ -223,9 +246,14 @@ export function SecurityView() {
           </>
         }
         onConfirm={() => {
-          setSessions((prev) => prev.filter((s) => s.current));
-          toast.success("Diğer tüm oturumlar kapatıldı.");
-          setCloseAllOpen(false);
+          const current = sessions.find((s) => s.current);
+          void (async () => {
+            const res = await call("close-all", { keepId: current?.id });
+            setCloseAllOpen(false);
+            if (!res) return;
+            setSessions((prev) => prev.filter((s) => s.current));
+            toast.success(res.message ?? "Diğer tüm oturumlar kapatıldı.");
+          })();
         }}
         onCancel={() => setCloseAllOpen(false)}
       />
