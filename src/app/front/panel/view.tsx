@@ -267,7 +267,7 @@ export function PanelView() {
         {tab === "deposit" && <DepositTab notify={notify} />}
         {tab === "withdraw" && <WithdrawTab member={member} notify={notify} onRefresh={load} />}
         {tab === "bonus" && <BonusTab notify={notify} onRefresh={load} />}
-        {tab === "profile" && <ProfileTab member={member} notify={notify} onRefresh={load} />}
+        {tab === "profile" && <ProfileTab member={member} notify={notify} />}
         {tab === "invite" && <InviteTab member={member} notify={notify} />}
         {tab === "kyc" && <KycTab notify={notify} onRefresh={load} />}
       </div>
@@ -703,41 +703,68 @@ function BonusTab({
 
 /* ── Profil ───────────────────────────────────────────────────────── */
 
-function ProfileTab({
-  member,
-  notify,
-  onRefresh,
-}: {
-  member: MemberProfile;
-  notify: (m: string) => void;
-  onRefresh: () => void;
-}) {
-  const [form, setForm] = useState({
-    firstName: member.firstName ?? "",
-    lastName: member.lastName ?? "",
-    email: member.email ?? "",
-    phone: member.phone ?? "",
-    city: member.city ?? "",
-    country: member.country ?? "",
-  });
+function ProfileTab({ member, notify }: { member: MemberProfile; notify: (m: string) => void }) {
+  /* Şifre değiştirme — eski şifre (yıldızlı) + yeni şifre (tekrar) + SMS kodu */
+  const [pw, setPw] = useState({ current: "", next: "", confirm: "", code: "" });
+  const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (form.firstName.trim().length < 2) return notify("Ad en az 2 karakter olmalı.");
-    if (form.lastName.trim().length < 2) return notify("Soyad en az 2 karakter olmalı.");
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email))
-      return notify("Geçerli bir e-posta girin.");
-    setBusy(true);
+  const setPwField =
+    (k: keyof typeof pw) => (e: React.ChangeEvent<HTMLInputElement>) =>
+      setPw((p) => ({ ...p, [k]: e.target.value }));
+
+  async function sendCode() {
+    if (!member.phone) return notify("Kayıtlı telefonunuz yok, önce telefonunuzu tanımlayın.");
+    setSending(true);
     try {
-      const res = await fetch("/api/member/profile", {
-        method: "PATCH",
+      const res = await fetch("/api/member/password", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ action: "send-code" }),
       });
       const data = await res.json();
-      notify(res.ok ? "Profiliniz güncellendi." : data.error);
-      if (res.ok) onRefresh();
+      notify(res.ok ? (data.message ?? "Doğrulama kodu gönderildi.") : data.error);
+      if (res.ok) {
+        setCooldown(60);
+        const timer = window.setInterval(() => {
+          setCooldown((c) => {
+            if (c <= 1) window.clearInterval(timer);
+            return Math.max(0, c - 1);
+          });
+        }, 1000);
+      }
+    } catch {
+      notify("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function changePassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pw.current) return notify("Mevcut şifrenizi girin.");
+    if (pw.next.length < 8) return notify("Yeni şifre en az 8 karakter olmalı.");
+    if (pw.next !== pw.confirm) return notify("Yeni şifreler eşleşmiyor.");
+    if (pw.code.replace(/\D/g, "").length !== 6) return notify("6 haneli doğrulama kodunu girin.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "change",
+          currentPassword: pw.current,
+          newPassword: pw.next,
+          code: pw.code.replace(/\D/g, ""),
+        }),
+      });
+      const data = await res.json();
+      notify(res.ok ? (data.message ?? "Şifreniz değiştirildi.") : data.error);
+      if (res.ok) {
+        setPw({ current: "", next: "", confirm: "", code: "" });
+        setCooldown(0);
+      }
     } catch {
       notify("Bağlantı hatası, tekrar deneyin.");
     } finally {
@@ -745,15 +772,12 @@ function ProfileTab({
     }
   }
 
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  // members tablosundaki tüm sütunlar — salt okunur üye bilgi kartı
+  // members tablosundaki tüm veriler — salt okunur, sütun adı yok
   const rows: { k: string; v: React.ReactNode }[] = [
-    { k: "Üye ID (id)", v: <span className="break-all font-mono text-[11.5px]">{member.id}</span> },
+    { k: "Üye ID", v: <span className="break-all font-mono text-[11.5px]">{member.id}</span> },
     { k: "Kullanıcı adı", v: member.username },
-    { k: "E-posta (email)", v: member.email || "—" },
-    { k: "Telefon (phone)", v: member.phone || "—" },
+    { k: "E-posta", v: member.email || "—" },
+    { k: "Telefon", v: member.phone || "—" },
     {
       k: "Telefon doğrulama",
       v: member.phoneVerified ? (
@@ -762,18 +786,18 @@ function ProfileTab({
         <span className="font-bold text-[#e8b84b]">Doğrulanmadı</span>
       ),
     },
-    { k: "Ad (first_name)", v: member.firstName || "—" },
-    { k: "Soyad (last_name)", v: member.lastName || "—" },
-    { k: "Doğum tarihi (birth_date)", v: fmtDay(member.birthDate) },
-    { k: "Cinsiyet (gender)", v: GENDER_TR[member.gender ?? ""] ?? "—" },
-    { k: "Şehir (city)", v: member.city || "—" },
-    { k: "Ülke (country)", v: member.country || "—" },
-    { k: "T.C. kimlik no (tckn)", v: member.tckn || "—" },
-    { k: "Promosyon kodu (promo_code)", v: member.promoCode || "—" },
-    { k: "Bakiye (balance)", v: <span className="font-bold text-[#33e0f2]">{money(member.balance)}</span> },
-    { k: "VIP kodu (vip_code)", v: member.vipCode || "—" },
+    { k: "Ad", v: member.firstName || "—" },
+    { k: "Soyad", v: member.lastName || "—" },
+    { k: "Doğum tarihi", v: fmtDay(member.birthDate) },
+    { k: "Cinsiyet", v: GENDER_TR[member.gender ?? ""] ?? "—" },
+    { k: "Şehir", v: member.city || "—" },
+    { k: "Ülke", v: member.country || "—" },
+    { k: "T.C. kimlik no", v: member.tckn || "—" },
+    { k: "Promosyon kodu", v: member.promoCode || "—" },
+    { k: "Bakiye", v: <span className="font-bold text-[#33e0f2]">{money(member.balance)}</span> },
+    { k: "VIP kodu", v: member.vipCode || "—" },
     {
-      k: "Referans veren (referral_of)",
+      k: "Referans veren",
       v: member.referralOf ? (
         <span className="break-all font-mono text-[11.5px]">{member.referralOf}</span>
       ) : (
@@ -781,7 +805,7 @@ function ProfileTab({
       ),
     },
     {
-      k: "Hesap durumu (status)",
+      k: "Hesap durumu",
       v: (
         <span
           className={`rounded px-2 py-0.5 text-[12px] font-bold ${
@@ -795,7 +819,7 @@ function ProfileTab({
       ),
     },
     {
-      k: "KYC / kimlik (verification)",
+      k: "KYC / kimlik doğrulama",
       v: (
         <span
           className={`rounded px-2 py-0.5 text-[12px] font-bold ${
@@ -810,13 +834,13 @@ function ProfileTab({
         </span>
       ),
     },
-    { k: "Dil (locale)", v: LOCALE_TR[member.locale] ?? member.locale },
-    { k: "Çevrimiçi (is_online)", v: member.isOnline ? "Evet" : "Hayır" },
-    { k: "Son giriş (last_login_at)", v: fmtDate(member.lastLoginAt) },
-    { k: "Kayıt tarihi (created_at)", v: fmtDate(member.createdAt) },
-    { k: "Güncelleme (updated_at)", v: fmtDate(member.updatedAt) },
+    { k: "Dil", v: LOCALE_TR[member.locale] ?? member.locale },
+    { k: "Çevrimiçi", v: member.isOnline ? "Evet" : "Hayır" },
+    { k: "Son giriş", v: fmtDate(member.lastLoginAt) },
+    { k: "Kayıt tarihi", v: fmtDate(member.createdAt) },
+    { k: "Son güncelleme", v: fmtDate(member.updatedAt) },
     {
-      k: "Etiketler (tags)",
+      k: "Etiketler",
       v: member.tags.length ? (
         <span className="flex flex-wrap gap-1.5">
           {member.tags.map((t) => (
@@ -829,70 +853,21 @@ function ProfileTab({
         "—"
       ),
     },
-    {
-      k: "Kısıtlamalar (restrictions)",
-      v: restrictionText(member.restrictions),
-    },
-    { k: "Yönetici notu (notes)", v: member.notes || "—" },
+    { k: "Kısıtlamalar", v: restrictionText(member.restrictions) },
+    { k: "Yönetici notu", v: member.notes || "—" },
   ];
 
   return (
     <div className="space-y-6">
-      <form onSubmit={save} className="max-w-lg space-y-3.5">
-        <h2 className="text-[15px] font-bold text-[#e8b84b]">Profilimi Düzenle</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className={labelCls} htmlFor="pf-first">Ad</label>
-            <input id="pf-first" value={form.firstName} onChange={set("firstName")} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls} htmlFor="pf-last">Soyad</label>
-            <input id="pf-last" value={form.lastName} onChange={set("lastName")} className={inputCls} />
-          </div>
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="pf-email">E-posta</label>
-          <input id="pf-email" type="email" value={form.email} onChange={set("email")} className={inputCls} />
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="pf-phone">Telefon</label>
-          <input id="pf-phone" value={form.phone} onChange={set("phone")} className={inputCls} />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className={labelCls} htmlFor="pf-city">Şehir</label>
-            <input id="pf-city" value={form.city} onChange={set("city")} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls} htmlFor="pf-country">Ülke</label>
-            <input id="pf-country" value={form.country} onChange={set("country")} className={inputCls} />
-          </div>
-        </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#33e0f2] text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:opacity-60"
-        >
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-          Kaydet
-        </button>
-        <p className="text-[12px] text-[#7e97bd]">
-          Kullanıcı adı, T.C. kimlik no ve doğum tarihi güvenlik nedeniyle değiştirilemez.
-        </p>
-      </form>
-
-      {/* members tablosunun tüm sütunları */}
-      <section className="max-w-3xl space-y-3">
-        <div className="flex items-center justify-between gap-3">
+      {/* Salt okunur üye bilgi tablosu — sayfayı tam genişlikte doldurur */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[15px] font-bold text-[#e8b84b]">Üye Hesap Bilgileri</h2>
           <span className="rounded-lg bg-[#16345c] px-2.5 py-1 text-[11.5px] font-bold text-[#9db4d4]">
-            members · {rows.length} alan
+            Tüm veriler salt okunurdur
           </span>
         </div>
-        <p className="text-[12.5px] text-[#7e97bd]">
-          Hesabınızla kayıtlı tüm veriler. Kısıtlama ve yönetici notları yönetim tarafından güncellenir.
-        </p>
-        <dl className="grid gap-x-8 overflow-hidden rounded-xl border border-[#1c3a5e] bg-[#0a1a30] sm:grid-cols-2">
+        <dl className="grid gap-x-10 overflow-hidden rounded-xl border border-[#1c3a5e] bg-[#0a1a30] md:grid-cols-2 xl:grid-cols-3">
           {rows.map((r) => (
             <div
               key={r.k}
@@ -904,6 +879,93 @@ function ProfileTab({
           ))}
         </dl>
       </section>
+
+      {/* Şifre değiştirme — eski şifre + yeni şifre (tekrar) + SMS doğrulama kodu */}
+      <form onSubmit={changePassword} className="max-w-xl space-y-3.5">
+        <h2 className="text-[15px] font-bold text-[#e8b84b]">Şifremi Değiştir</h2>
+
+        <div>
+          <label className={labelCls} htmlFor="pw-current">Mevcut şifre</label>
+          <input
+            id="pw-current"
+            type="password"
+            autoComplete="current-password"
+            placeholder="••••••••"
+            value={pw.current}
+            onChange={setPwField("current")}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="pw-next">Yeni şifre</label>
+          <input
+            id="pw-next"
+            type="password"
+            autoComplete="new-password"
+            placeholder="En az 8 karakter"
+            value={pw.next}
+            onChange={setPwField("next")}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="pw-confirm">Yeni şifre (tekrar)</label>
+          <input
+            id="pw-confirm"
+            type="password"
+            autoComplete="new-password"
+            placeholder="Yeni şifreyi tekrar girin"
+            value={pw.confirm}
+            onChange={setPwField("confirm")}
+            className={inputCls}
+          />
+        </div>
+
+        <div>
+          <label className={labelCls} htmlFor="pw-code">Doğrulama kodu</label>
+          <div className="flex gap-2">
+            <input
+              id="pw-code"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="6 haneli SMS kodu"
+              value={pw.code}
+              onChange={setPwField("code")}
+              className={`${inputCls} tracking-[0.4em]`}
+            />
+            <button
+              type="button"
+              onClick={() => void sendCode()}
+              disabled={sending || cooldown > 0}
+              className="h-11 shrink-0 rounded-lg border border-[#33e0f2] px-4 text-[13px] font-bold text-[#33e0f2] transition-colors hover:bg-[#33e0f2]/10 disabled:opacity-50"
+            >
+              {sending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : cooldown > 0 ? (
+                `${cooldown} sn`
+              ) : (
+                "Kod Gönder"
+              )}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[12px] text-[#7e97bd]">
+            Kod, kayıtlı telefon numaranıza gönderilir. Kodu girip onaylayın.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          disabled={busy}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#e8b84b] text-sm font-bold text-[#061224] transition-colors hover:bg-[#f2c966] disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+          Onayla
+        </button>
+        <p className="text-[12px] text-[#7e97bd]">
+          Şifrenizi değiştirdikten sonra yeni şifrenizle giriş yapın. Emin değilseniz Kod Gönder ile
+          doğrulama kodu alın.
+        </p>
+      </form>
     </div>
   );
 }
