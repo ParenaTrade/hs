@@ -61,17 +61,37 @@ export function MembersView({ query, result }: { query: MemberQuery; result: Mem
   });
   const [notifyErrors, setNotifyErrors] = useState<Record<string, string>>({});
 
-  const submitNotify = () => {
+  const submitNotify = async () => {
     const errs = validateFields(NOTIFY_FIELDS, notifyForm);
     setNotifyErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    const label =
-      NOTIFY_FIELDS[0].options?.find((o) => o.value === notifyForm.audience)?.label ?? "üyelere";
-    toast.success(`Bildirim ${label} gönderildi (demo).`);
-    setNotifyOpen(false);
-    setNotifyForm({ audience: "all", message: "" });
-    setNotifyErrors({});
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "notify",
+          audience: notifyForm.audience,
+          message: notifyForm.message,
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Bildirim gönderilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Bildirim kuyruğa alındı.");
+      setNotifyOpen(false);
+      setNotifyForm({ audience: "all", message: "" });
+      setNotifyErrors({});
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
   };
 
   const columns: Column<Member>[] = [

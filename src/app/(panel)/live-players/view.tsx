@@ -7,6 +7,7 @@ import { Segment } from "@/components/ui/segment";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
+import { exportScope } from "@/components/ui/export-actions";
 import { useFilters } from "@/hooks/use-filters";
 import { formatDateTime, formatRelative, formatTRY } from "@/lib/format";
 import type { LiveQuery, LiveResult, LivePlayer } from "@/lib/data/live-players";
@@ -110,7 +111,10 @@ export function LivePlayersView({ query, result }: { query: LiveQuery; result: L
           <FilterField label=" " className="self-end">
             <button
               type="button"
-              onClick={() => toast.success("Oyundakiler listesi Excel olarak indirildi (demo).")}
+              onClick={() => {
+                if (exportScope("oyundakiler", "excel")) toast.success("Oyundakiler listesi Excel olarak indirildi.");
+                else toast.error("İndirilecek tablo bulunamadı.");
+              }}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
             >
               <Download className="size-4" /> Excel&apos;e Aktar

@@ -18,6 +18,7 @@ export interface MemberSession {
   sub: string; // members.id
   username: string;
   exp: number;
+  iat?: number; // token üretim zamanı (session_revoked_at kontrolü için)
 }
 
 /** members.password_hash: scrypt$salt$hash (operators ile aynı şema) */
@@ -67,12 +68,33 @@ export function decodeMemberSession(token: string | undefined): MemberSession | 
 
 export async function getMemberSession(): Promise<MemberSession | null> {
   const store = await cookies();
-  return decodeMemberSession(store.get(MEMBER_COOKIE)?.value);
+  const session = decodeMemberSession(store.get(MEMBER_COOKIE)?.value);
+  if (!session) return null;
+
+  // Oturum iptali: operatör "tüm oturumları kapattıysa" token geçersiz sayılır.
+  try {
+    const db = createServiceClient();
+    if (db) {
+      const { data } = await db
+        .from("members")
+        .select("session_revoked_at")
+        .eq("id", session.sub)
+        .maybeSingle();
+      const revoked = data?.session_revoked_at;
+      if (revoked && (session.iat ?? 0) < new Date(revoked).getTime()) return null;
+    }
+  } catch {
+    /* iptal kontrolü başarısızsa oturuma devam et */
+  }
+  return session;
 }
 
 export async function setMemberSession(payload: MemberSession): Promise<void> {
   const store = await cookies();
-  store.set(MEMBER_COOKIE, encodeMemberSession(payload), {
+  store.set(
+    MEMBER_COOKIE,
+    encodeMemberSession({ ...payload, iat: payload.iat ?? Date.now() }),
+    {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { UserPlus, Filter } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -31,17 +32,33 @@ const TONES: Record<string, "warning" | "success" | "danger"> = {
 export function ReferralClaimsView({ query, result }: { query: ReferralQuery; result: ReferralResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
   /** Karar verilen taleplerin yerel durumu. */
   const [decisions, setDecisions] = useState<Record<string, ReferralClaim["status"]>>({});
 
-  const decide = (row: ReferralClaim, status: ReferralClaim["status"]) => {
-    setDecisions((prev) => ({ ...prev, [row.id]: status }));
-    toast.success(
-      status === "Onaylandı"
-        ? `@${row.username} talebi onaylandı — ${formatTRY(row.reward)} aktarıldı (demo).`
-        : `@${row.username} talebi reddedildi.`,
-    );
+  const decide = async (row: ReferralClaim, status: ReferralClaim["status"]) => {
+    try {
+      const res = await fetch("/api/admin/referral-claims", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: status === "Onaylandı" ? "approve" : "reject", claimId: row.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "İşlem başarısız.");
+        return;
+      }
+      setDecisions((prev) => ({ ...prev, [row.id]: status }));
+      toast.success(out.message ?? "İşlem tamamlandı.");
+      router.refresh();
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
   };
 
   const columns: Column<ReferralClaim>[] = [

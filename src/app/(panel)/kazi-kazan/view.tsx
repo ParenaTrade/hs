@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Gift, Plus, Ticket, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +49,7 @@ const PRIZE_FIELDS: FieldDef[] = [
 
 export function KaziKazanView({ initial }: { initial: ScratchData }) {
   const toast = useToast();
+  const router = useRouter();
   const [enabled, setEnabled] = useState(initial.active);
   const [ticketPrice, setTicketPrice] = useState(String(initial.ticketPrice));
   const [dailyLimit, setDailyLimit] = useState(String(initial.dailyLimit));
@@ -265,17 +267,33 @@ export function KaziKazanView({ initial }: { initial: ScratchData }) {
           <div className="self-end">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 const handle = member.trim().replace(/^@/, "");
                 if (handle.length < 3) {
                   toast.error("Geçerli bir üye kullanıcı adı girin.");
                   return;
                 }
-                const prize = prizes.find((p) => p.key === prizeKey);
-                toast.success(
-                  `@${handle} üyesine “${prize?.label ?? prizeKey}” bilet verildi (demo).`,
-                );
-                setMember("");
+                try {
+                  const res = await fetch("/api/admin/scratch", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "grant-ticket", username: handle, prizeKey }),
+                  });
+                  const out = (await res.json().catch(() => ({}))) as {
+                    ok?: boolean;
+                    error?: string;
+                    message?: string;
+                  };
+                  if (!res.ok || out.error) {
+                    toast.error(out.error ?? "Bilet verilemedi.");
+                    return;
+                  }
+                  toast.success(out.message ?? "Bilet verildi.");
+                  setMember("");
+                  router.refresh();
+                } catch {
+                  toast.error("İşlem sırasında hata oluştu.");
+                }
               }}
               className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
             >

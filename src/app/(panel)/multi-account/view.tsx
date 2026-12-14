@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Users, Filter } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -32,7 +33,32 @@ const STATUS_TONES: Record<string, "warning" | "danger" | "neutral"> = {
 export function MultiAccountView({ query, result }: { query: MultiQuery; result: MultiResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
   const [detail, setDetail] = useState<MultiAccountGroup | null>(null);
+
+  /** Grup kararını /api/admin/risk-groups üzerinden kalıcı yazar. */
+  const postGroup = async (
+    action: "confirm" | "reject",
+    groupId: string,
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await fetch("/api/admin/risk-groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, groupId }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) return { ok: false, message: out.error ?? "İşlem başarısız." };
+      router.refresh();
+      return { ok: true, message: out.message ?? "İşlem tamamlandı." };
+    } catch {
+      return { ok: false, message: "İşlem sırasında hata oluştu." };
+    }
+  };
 
   const columns: Column<MultiAccountGroup>[] = [
     {
@@ -200,9 +226,11 @@ export function MultiAccountView({ query, result }: { query: MultiQuery; result:
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.error(`Grup reddedildi (demo) — #${detail?.id}`);
-                setDetail(null);
+              onClick={async () => {
+                if (!detail) return;
+                const out = await postGroup("reject", detail.id);
+                if (out.ok) setDetail(null);
+                toast[out.ok ? "success" : "error"](out.message);
               }}
               className="h-10 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
             >
@@ -210,9 +238,11 @@ export function MultiAccountView({ query, result }: { query: MultiQuery; result:
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`Grup doğrulandı — ${detail?.member_count} hesap kısıtlanacak (demo).`);
-                setDetail(null);
+              onClick={async () => {
+                if (!detail) return;
+                const out = await postGroup("confirm", detail.id);
+                if (out.ok) setDetail(null);
+                toast[out.ok ? "success" : "error"](out.message);
               }}
               className="h-10 rounded-lg bg-danger px-4 text-sm font-semibold text-white transition-colors hover:bg-danger/90"
             >

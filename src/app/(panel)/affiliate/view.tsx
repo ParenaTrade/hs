@@ -74,15 +74,39 @@ export function AffiliatesView({ query, result }: { query: AffiliateQuery; resul
   });
   const [inviteErrors, setInviteErrors] = useState<Record<string, string>>({});
 
-  const submitInvite = () => {
+  const submitInvite = async () => {
     const errs = validateFields(INVITE_FIELDS, inviteForm);
     setInviteErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    toast.success(`${inviteForm.email} adresine ortaklık daveti gönderildi (demo).`);
-    setInviteOpen(false);
-    setInviteForm({ email: "", level: "Standart", commission: "25", note: "" });
-    setInviteErrors({});
+    try {
+      const res = await fetch("/api/admin/affiliate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "invite",
+          email: inviteForm.email,
+          level: inviteForm.level,
+          commission: inviteForm.commission,
+          note: inviteForm.note,
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Davet gönderilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Davet gönderildi.");
+      setInviteOpen(false);
+      setInviteForm({ email: "", level: "Standart", commission: "25", note: "" });
+      setInviteErrors({});
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
   };
 
   const columns: Column<AffiliateRow>[] = [

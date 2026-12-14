@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/filter-bar";
 import { formatDateTime, formatNumber, formatTRY } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
+import { exportScope } from "@/components/ui/export-actions";
 import type { MemberDetailResult, TransactionRow, BetRow, CasinoRow } from "@/lib/data/member-detail";
 
 type Data = MemberDetailResult;
@@ -283,7 +284,10 @@ export function BetsTab({ data }: { data: Data }) {
             </button>
             <button
               type="button"
-              onClick={() => toast.success("Bahisler Excel olarak indirildi (demo).")}
+              onClick={() => {
+                if (exportScope("bahisler", "excel")) toast.success("Bahisler Excel olarak indirildi.");
+                else toast.error("İndirilecek tablo bulunamadı.");
+              }}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
             >
               <Download className="size-4" /> Excel&apos;e Aktar
@@ -382,7 +386,10 @@ export function CasinoTab({ data }: { data: Data }) {
             </button>
             <button
               type="button"
-              onClick={() => toast.success("Casino turları Excel olarak indirildi (demo).")}
+              onClick={() => {
+                if (exportScope("casino-turlari", "excel")) toast.success("Casino turları Excel olarak indirildi.");
+                else toast.error("İndirilecek tablo bulunamadı.");
+              }}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
             >
               <Download className="size-4" /> Excel&apos;e Aktar

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Copy, Plus, RefreshCw, LogOut, ShieldCheck, ExternalLink, Filter } from "lucide-react";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardHeader, Stat } from "@/components/ui/card";
@@ -19,6 +20,34 @@ type KycDoc = Data["kycDocs"][number];
 type LoginEvent = Data["logins"][number];
 type Device = Data["devices"][number];
 type RefMember = Data["referral"]["members"][number];
+
+/**
+ * Üye aksiyonunu gerçek API'ye yazar.
+ * Varsayılan: /api/admin/members · path verilirse (ör. KYC) o rotaya gider.
+ */
+async function postMember(
+  payload: Record<string, unknown>,
+  path = "/api/admin/members",
+): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const out = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+    };
+    return {
+      ok: res.ok && !out.error,
+      message: out.message ?? out.error ?? "İşlem başarısız.",
+    };
+  } catch {
+    return { ok: false, message: "İşlem sırasında hata oluştu." };
+  }
+}
 
 // ── Sekme 7 — Talepler ───────────────────────────────────────────────
 
@@ -46,6 +75,7 @@ export function RequestsTab({ data }: { data: Data }) {
 
 export function BonusesTab({ data }: { data: Data }) {
   const toast = useToast();
+  const router = useRouter();
   const [type, setType] = useState("all");
 
   const [detail, setDetail] = useState<BonusGrant | null>(null);
@@ -65,14 +95,23 @@ export function BonusesTab({ data }: { data: Data }) {
     { name: "amount", label: "Bonus tutarı (₺)", type: "number", required: true, min: 1 },
   ];
 
-  const submitBonus = () => {
+  const submitBonus = async () => {
     const errs = validateFields(BONUS_FIELDS, form);
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    toast.success(`“${form.promo}” bonusu üyeye tanımlandı (demo).`);
-    setOpen(false);
-    setForm({ promo: "", type: "Yatırım", amount: "" });
-    setErrors({});
+    const r = await postMember({
+      action: "bonus",
+      memberId: data.member.id,
+      amount: Number(form.amount),
+      reason: `${form.promo} (${form.type})`,
+    });
+    if (r.ok) {
+      setOpen(false);
+      setForm({ promo: "", type: "Yatırım", amount: "" });
+      setErrors({});
+      router.refresh();
+    }
+    toast[r.ok ? "success" : "error"](r.message);
   };
   const rows = data.bonusGrants.filter((b) => type === "all" || b.type === type);
 
@@ -326,6 +365,7 @@ export function ReferralTab({ data }: { data: Data }) {
 
 export function KycTab({ data }: { data: Data }) {
   const toast = useToast();
+  const router = useRouter();
   const [docType, setDocType] = useState("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -386,9 +426,21 @@ export function KycTab({ data }: { data: Data }) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.error(`Belge reddedildi (demo).`);
-                setReviewing(null);
+              onClick={async () => {
+                if (!reviewing) return;
+                const r = await postMember(
+                  {
+                    action: "reject",
+                    docId: reviewing.id,
+                    reason: "Panel incelemesinde uygun bulunmadı.",
+                  },
+                  "/api/admin/kyc",
+                );
+                if (r.ok) {
+                  setReviewing(null);
+                  router.refresh();
+                }
+                toast[r.ok ? "success" : "error"](r.message);
               }}
               className="h-10 rounded-lg border border-danger bg-surface px-4 text-sm font-medium text-danger transition-colors hover:bg-danger-soft"
             >
@@ -396,9 +448,17 @@ export function KycTab({ data }: { data: Data }) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`Belge onaylandı (demo).`);
-                setReviewing(null);
+              onClick={async () => {
+                if (!reviewing) return;
+                const r = await postMember(
+                  { action: "approve", docId: reviewing.id },
+                  "/api/admin/kyc",
+                );
+                if (r.ok) {
+                  setReviewing(null);
+                  router.refresh();
+                }
+                toast[r.ok ? "success" : "error"](r.message);
               }}
               className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
             >
@@ -500,6 +560,7 @@ export function LoginsTab({ data }: { data: Data }) {
 
 export function SecurityTab({ data }: { data: Data }) {
   const toast = useToast();
+  const router = useRouter();
   const [devices, setDevices] = useState(data.devices);
   const [signOutAllOpen, setSignOutAllOpen] = useState(false);
 
@@ -520,7 +581,14 @@ export function SecurityTab({ data }: { data: Data }) {
               </Badge>
               <button
                 type="button"
-                onClick={() => toast.success(`${data.member.username} için 2FA sıfırlandı (demo).`)}
+                onClick={async () => {
+                  const r = await postMember({
+                    action: "reset-2fa",
+                    memberId: data.member.id,
+                  });
+                  if (r.ok) router.refresh();
+                  toast[r.ok ? "success" : "error"](r.message);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
               >
                 <ShieldCheck className="size-3.5" /> 2FA Sıfırla
@@ -554,8 +622,18 @@ export function SecurityTab({ data }: { data: Data }) {
         />
         <DataTable
           columns={makeDeviceColumns((r) => {
-            setDevices((prev) => prev.filter((d) => d.id !== r.id));
-            toast.success(`${r.device} oturumu kapatıldı.`);
+            void (async () => {
+              const out = await postMember({
+                action: "revoke-device",
+                memberId: data.member.id,
+                deviceId: r.id,
+              });
+              if (out.ok) {
+                setDevices((prev) => prev.filter((d) => d.id !== r.id));
+                router.refresh();
+              }
+              toast[out.ok ? "success" : "error"](out.message);
+            })();
           })}
           rows={devices}
           rowKey={(r) => r.id}
@@ -574,9 +652,13 @@ export function SecurityTab({ data }: { data: Data }) {
             yeniden giriş yapmak zorunda kalacak.
           </>
         }
-        onConfirm={() => {
-          setDevices([]);
-          toast.success("Üyenin tüm oturumları kapatıldı (demo).");
+        onConfirm={async () => {
+          const r = await postMember({
+            action: "revoke-sessions",
+            memberId: data.member.id,
+          });
+          if (r.ok) setDevices([]);
+          toast[r.ok ? "success" : "error"](r.message);
           setSignOutAllOpen(false);
         }}
         onCancel={() => setSignOutAllOpen(false)}

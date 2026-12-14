@@ -893,7 +893,7 @@ async function loadFromDb(
     },
     kycDocs: kycRows,
     logins: loginRows,
-    twoFaEnabled: false, // members tablosunda 2FA kolonu yok
+    twoFaEnabled: m.two_fa_enabled === true, // 0006_member_actions.sql (kolon yoksa false)
     devices: deviceRows,
   };
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { IdCard, Eye, FileText } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -39,7 +40,34 @@ const DEFAULTS: Record<string, string> = {
 export function KycView({ query, result }: { query: KycQuery; result: KycResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
   const [detail, setDetail] = useState<Row | null>(null);
+
+  /** KYC kararını /api/admin/kyc üzerinden gerçekten yazar. */
+  const decide = async (action: "approve" | "reject") => {
+    if (!detail) return;
+    try {
+      const res = await fetch("/api/admin/kyc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          docId: detail.id,
+          reason: "Panel incelemesinde uygun bulunmadı.",
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "İşlem başarısız.");
+        return;
+      }
+      toast.success(out.message ?? "İşlem tamamlandı.");
+      setDetail(null);
+      router.refresh();
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
+  };
 
   const columns: Column<Row>[] = [
     {
@@ -191,20 +219,14 @@ export function KycView({ query, result }: { query: KycQuery; result: KycResult 
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.error(`Belge reddedildi (demo) — @${detail?.username}`);
-                setDetail(null);
-              }}
+              onClick={() => void decide("reject")}
               className="h-10 rounded-lg border border-danger bg-surface px-4 text-sm font-medium text-danger transition-colors hover:bg-danger-soft"
             >
               Reddet
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`Belge onaylandı (demo) — @${detail?.username}`);
-                setDetail(null);
-              }}
+              onClick={() => void decide("approve")}
               className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
             >
               Onayla

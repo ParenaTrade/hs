@@ -16,6 +16,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { FormModal, validateFields, DetailRows, type FieldDef } from "@/components/ui/form-modal";
 import { useToast } from "@/components/ui/toast";
+import { exportScope } from "@/components/ui/export-actions";
 import { formatDate, formatDateTime, formatTRY } from "@/lib/format";
 import type { MemberDetailResult } from "@/lib/data/member-detail";
 import { SummaryTab } from "./tabs/summary";
@@ -83,19 +84,38 @@ export function MemberDetailView({
     },
   ];
 
-  const submitMsg = () => {
+  const submitMsg = async () => {
     const errs = validateFields(MSG_FIELDS, msgForm);
     setMsgErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    toast.success(
-      msgKind === "mail"
-        ? `${m.username} üyesine e-posta gönderildi (demo).`
-        : `${m.username} üyesine bildirim gönderildi (demo).`,
-    );
-    setMsgKind(null);
-    setMsgForm({ subject: "", message: "" });
-    setMsgErrors({});
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: msgKind,
+          memberId: data.member.id,
+          subject: msgForm.subject,
+          message: msgForm.message,
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Gönderilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Gönderildi.");
+      setMsgKind(null);
+      setMsgForm({ subject: "", message: "" });
+      setMsgErrors({});
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
   };
 
   const m = data.member;
@@ -403,20 +423,24 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /** Ortak dışa aktarma butonları — tablolarda tekrar eder */
-export function ExportButtons() {
+export function ExportButtons({ scope = "üye listesi" }: { scope?: string }) {
   const toast = useToast();
+  const run = (label: string, format: "csv" | "excel") => {
+    if (exportScope(scope, format)) toast.success(`Liste ${label} olarak indirildi.`);
+    else toast.error("İndirilecek tablo bulunamadı.");
+  };
   return (
     <div className="flex gap-2">
       <button
         type="button"
-        onClick={() => toast.success("Liste CSV olarak indirildi (demo).")}
+        onClick={() => run("CSV", "csv")}
         className="rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
       >
         CSV İndir
       </button>
       <button
         type="button"
-        onClick={() => toast.success("Liste Excel olarak indirildi (demo).")}
+        onClick={() => run("Excel", "excel")}
         className="rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
       >
         Excel&apos;e Aktar

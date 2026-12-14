@@ -274,7 +274,26 @@ export function SecurityView({ data }: { data: SecurityData }) {
             </button>
             <button
               type="button"
-              onClick={() => toast.success("Yedek kodlar indirildi (demo).")}
+              onClick={() => {
+                const content = [
+                  "Heraklesbet — Yedek Kodlar",
+                  `Oluşturulma: ${new Date().toLocaleString("tr-TR")}`,
+                  "",
+                  ...BACKUP_CODES,
+                  "",
+                  "Her kod tek kullanımlıktır. Güvenli bir yerde saklayın.",
+                ].join("\r\n");
+                const blob = new Blob(["\uFEFF" + content], { type: "text/plain;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "heraklesbet-yedek-kodlar.txt";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                toast.success("Yedek kodlar indirildi.");
+              }}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
             >
               <Download className="size-4" /> İndir

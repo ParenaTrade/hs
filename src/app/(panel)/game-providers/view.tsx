@@ -191,7 +191,32 @@ export function ProvidersView({ query, result }: { query: ProviderQuery; result:
         <span className="flex items-center justify-end gap-1">
           <button
             type="button"
-            onClick={() => toast.info(`“${r.name}” senkronize ediliyor (demo).`)}
+            onClick={async () => {
+              try {
+                const res = await fetch("/api/admin/providers", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "sync", providerId: r.id }),
+                });
+                const out = (await res.json().catch(() => ({}))) as {
+                  ok?: boolean;
+                  error?: string;
+                  message?: string;
+                };
+                if (!res.ok || out.error) {
+                  toast.error(out.error ?? "Senkronizasyon başarısız.");
+                  return;
+                }
+                setLocal((prev) =>
+                  prev.map((row) =>
+                    row.id === r.id ? { ...row, last_sync_at: new Date().toISOString() } : row,
+                  ),
+                );
+                toast.success(out.message ?? "Senkronize edildi.");
+              } catch {
+                toast.error("İşlem sırasında hata oluştu.");
+              }
+            }}
             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-medium text-primary hover:bg-primary-soft"
           >
             <RefreshCw className="size-3" /> Senkronize Et

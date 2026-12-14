@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Banknote, Filter, Send, Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -34,6 +35,7 @@ const TONES: Record<string, "success" | "warning" | "neutral"> = {
 export function PayoutsView({ query, result }: { query: PayoutQuery; result: PayoutResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
   const [receipt, setReceipt] = useState<PayoutRow | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -208,7 +210,35 @@ export function PayoutsView({ query, result }: { query: PayoutQuery; result: Pay
             </button>
             <button
               type="button"
-              onClick={() => toast.success("Makbuz PDF olarak indirildi (demo).")}
+              onClick={() => {
+                if (!receipt) return;
+                // Gerçek makbuz dosyası: yazdırılabilir HTML (tarayıcıdan PDF kaydedilebilir).
+                const rowsHtml = [
+                  ["Makbuz no", `PAY-${receipt.id.toUpperCase()}`],
+                  ["Dönem", receipt.period],
+                  ["Ortak", `@${receipt.username}`],
+                  ["Oyuncu sayısı", receipt.players.toLocaleString("tr-TR")],
+                  ["Brüt komisyon", formatTRY(receipt.gross_commission)],
+                  ["Düzeltme", receipt.adjustment === 0 ? "—" : formatTRY(receipt.adjustment)],
+                  ["Net tutar", formatTRY(receipt.net_amount)],
+                  ["Yöntem", receipt.method],
+                  ["Tarih", formatDate(receipt.created_at)],
+                  ["Durum", receipt.status],
+                ]
+                  .map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`)
+                  .join("");
+                const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Ödeme Makbuzu PAY-${receipt.id.toUpperCase()}</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:40px;color:#111}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left;font-size:14px}th{width:200px;background:#f5f5f5}</style></head><body><h1>Heraklesbet — Ödeme Makbuzu</h1><table>${rowsHtml}</table></body></html>`;
+                const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `PAY-${receipt.id.toUpperCase()}.html`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                toast.success("Makbuz indirildi (yazdır → PDF olarak kaydedebilirsiniz).");
+              }}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
             >
               <Download className="size-4" /> İndir
@@ -258,8 +288,27 @@ export function PayoutsView({ query, result }: { query: PayoutQuery; result: Pay
             <b>{formatTRY(result.totals.pending)}</b>. Tüm bekleyen ödemeler gönderim kuyruğuna alınacak.
           </>
         }
-        onConfirm={() => {
-          toast.success(`${result.counts.pending} ödeme gönderim kuyruğuna alındı (demo).`);
+        onConfirm={async () => {
+          try {
+            const res = await fetch("/api/admin/referral-claims", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "bulk-approve" }),
+            });
+            const out = (await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              error?: string;
+              message?: string;
+            };
+            if (!res.ok || out.error) {
+              toast.error(out.error ?? "Toplu ödeme başlatılamadı.");
+            } else {
+              toast.success(out.message ?? "Toplu ödeme kuyruğa alındı.");
+              router.refresh();
+            }
+          } catch {
+            toast.error("İşlem sırasında hata oluştu.");
+          }
           setBulkOpen(false);
         }}
         onCancel={() => setBulkOpen(false)}

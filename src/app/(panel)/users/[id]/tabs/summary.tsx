@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Coins,
   RefreshCw,
@@ -108,6 +109,31 @@ export function SummaryTab({ data }: { data: Data }) {
   const f = data.financial;
   const s = data.stats;
   const toast = useToast();
+  const router = useRouter();
+
+  /** Üye aksiyonlarını /api/admin/members üzerinden gerçek yazar. */
+  const postMembers = async (payload: Record<string, unknown>, fallback: string) => {
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId: m.id, ...payload }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "İşlem başarısız.");
+        return;
+      }
+      toast.success(out.message ?? fallback);
+      router.refresh();
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
+  };
 
   const [formKind, setFormKind] = useState<FormKind | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -134,33 +160,34 @@ export function SummaryTab({ data }: { data: Data }) {
     setFormKind(kind);
   };
 
-  const submitForm = () => {
+  const submitForm = async () => {
     if (!formKind) return;
     const errs = validateFields(buildFields(formKind), form);
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    const messages: Record<FormKind, string> = {
-      balance: `Bakiye ${formatTRY(Number(form.amount) || 0)} düzeltildi (demo).`,
-      note: `@${m.username} üyesine not eklendi.`,
-      profile: `${m.username} profili güncellendi.`,
-      partner: `Ortak @${form.username} olarak değiştirildi (demo).`,
-      bonus: `${m.username} üyesine ${formatTRY(Number(form.amount) || 0)} ekstra bonus eklendi (demo).`,
-      mail: `${m.username} üyesine e-posta gönderildi (demo).`,
-      push: `${m.username} üyesine bildirim gönderildi (demo).`,
+    const payloads: Record<FormKind, Record<string, unknown>> = {
+      balance: { action: "adjust-balance", amount: Number(form.amount), note: form.note },
+      note: { action: "note", note: form.note },
+      profile: {
+        action: "profile",
+        first_name: form.first_name,
+        last_name: form.last_name,
+        email: form.email,
+        phone: form.phone,
+      },
+      partner: { action: "partner", username: (form.username ?? "").replace(/^@/, "") },
+      bonus: { action: "bonus", amount: Number(form.amount), reason: form.reason },
+      mail: { action: "mail", subject: form.subject, message: form.message },
+      push: { action: "push", message: form.message },
     };
-    toast.success(messages[formKind]);
+    await postMembers(payloads[formKind], "İşlem tamamlandı.");
     setFormKind(null);
   };
 
-  const confirmAction = () => {
-    const map: Record<string, string> = {
-      suspend: `${m.username} üyeliği askıya alındı (demo).`,
-      delete: `${m.username} üyeliği silindi (demo).`,
-      "unverify": `${m.username} doğrulaması kaldırıldı (demo).`,
-      "reset-password": `${m.username} için şifre sıfırlama bağlantısı gönderildi (demo).`,
-    };
-    toast.success(map[pendingAction!] ?? "İşlem tamamlandı (demo).");
+  const confirmAction = async () => {
+    if (!pendingAction) return;
+    await postMembers({ action: pendingAction }, "İşlem tamamlandı.");
     setPendingAction(null);
   };
 
@@ -169,7 +196,7 @@ export function SummaryTab({ data }: { data: Data }) {
     if (action === "note") return openForm("note");
     if (action === "profile") return openForm("profile");
     if (action === "reset-password") {
-      toast.success(`${m.username} için şifre sıfırlama bağlantısı gönderildi (demo).`);
+      void postMembers({ action: "reset-password" }, "Şifre sıfırlama kodu üretildi.");
       return;
     }
     setPendingAction(action);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Gift, Filter } from "lucide-react";
 import { ExportActions } from "@/components/ui/export-actions";
 import { PageHeader } from "@/components/ui/page-header";
@@ -34,6 +35,7 @@ const TONES: Record<string, "success" | "info" | "warning" | "neutral"> = {
 export function DenemeView({ query, result }: { query: DenemeQuery; result: DenemeResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
   const [detail, setDetail] = useState<DenemeGrant | null>(null);
 
   const columns: Column<DenemeGrant>[] = [
@@ -191,9 +193,29 @@ export function DenemeView({ query, result }: { query: DenemeQuery; result: Dene
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`#${detail?.id} iptal edildi (demo).`);
-                setDetail(null);
+              onClick={async () => {
+                if (!detail) return;
+                try {
+                  const res = await fetch("/api/admin/deneme", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "cancel", grantId: detail.id }),
+                  });
+                  const out = (await res.json().catch(() => ({}))) as {
+                    ok?: boolean;
+                    error?: string;
+                    message?: string;
+                  };
+                  if (!res.ok || out.error) {
+                    toast.error(out.error ?? "İşlem başarısız.");
+                    return;
+                  }
+                  toast.success(out.message ?? "İptal edildi.");
+                  setDetail(null);
+                  router.refresh();
+                } catch {
+                  toast.error("İşlem sırasında hata oluştu.");
+                }
               }}
               className="h-10 rounded-lg border border-danger bg-surface px-4 text-sm font-medium text-danger transition-colors hover:bg-danger-soft"
             >
