@@ -23,6 +23,7 @@ export function WalletsView({ query, result }: { query: WalletQuery; result: Wal
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
   const [detail, setDetail] = useState<WalletRow | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const copy = (text: string) => {
     navigator.clipboard?.writeText(text).then(
@@ -157,13 +158,37 @@ export function WalletsView({ query, result }: { query: WalletQuery; result: Wal
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => {
-                toast.info("Bakiye kontrolü kuyruğa alındı (demo).");
-                setDetail(null);
+                if (!detail) return;
+                setBusy(true);
+                fetch("/api/admin/wallets", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "check",
+                    address: detail.address,
+                    memberId: detail.id,
+                  }),
+                })
+                  .then((r) => r.json())
+                  .then((data) => {
+                    if (data.ok) {
+                      toast.success(data.message);
+                      setDetail({
+                        ...detail,
+                        last_checked_at: new Date().toISOString(),
+                      });
+                    } else {
+                      toast.error(data.error ?? "Bakiye okunamadı.");
+                    }
+                  })
+                  .catch(() => toast.error("Bağlantı hatası, tekrar deneyin."))
+                  .finally(() => setBusy(false));
               }}
-              className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
+              className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
             >
-              Bakiyeyi Kontrol Et
+              {busy ? "Kontrol ediliyor…" : "Bakiyeyi Kontrol Et"}
             </button>
           </>
         }

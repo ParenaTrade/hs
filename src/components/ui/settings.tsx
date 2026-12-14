@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Save, CheckCircle2 } from "lucide-react";
+import { Save, CheckCircle2, XCircle } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
 /**
@@ -182,16 +182,34 @@ export function SaveBar({
 }: {
   note?: string;
   saved?: boolean;
-  /** Ek kaydetme mantığı; boşsa demo kaydetmesi yapılır. */
-  onSave?: () => void;
+  /**
+   * Ek kaydetme mantığı. Dönen değer false ise "Kaydedildi" göstergesi
+   * gösterilmez (hata durumu). Boşsa demo kaydetmesi yapılır.
+   */
+  onSave?: () => boolean | Promise<boolean> | void;
 }) {
   const toast = useToast();
   const [justSaved, setJustSaved] = useState(false);
+  const [failed, setFailed] = useState(false);
   const showSaved = saved || justSaved;
 
-  const handleSave = () => {
-    onSave?.();
-    toast.success("Ayarlar kaydedildi (demo).");
+  const handleSave = async () => {
+    if (onSave) {
+      try {
+        const result = await onSave();
+        if (result === false) {
+          setFailed(true);
+          window.setTimeout(() => setFailed(false), 3000);
+          return;
+        }
+      } catch {
+        setFailed(true);
+        window.setTimeout(() => setFailed(false), 3000);
+        return;
+      }
+    } else {
+      toast.success("Ayarlar kaydedildi (demo).");
+    }
     setJustSaved(true);
     window.setTimeout(() => setJustSaved(false), 3000);
   };
@@ -199,7 +217,11 @@ export function SaveBar({
   return (
     <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
       <span className="text-[13px] text-fg-muted">
-        {showSaved ? (
+        {failed ? (
+          <span className="inline-flex items-center gap-1.5 text-danger">
+            <XCircle className="size-4" /> Kaydedilemedi — hata mesajına bakın
+          </span>
+        ) : showSaved ? (
           <span className="inline-flex items-center gap-1.5 text-success">
             <CheckCircle2 className="size-4" /> Kaydedildi
           </span>

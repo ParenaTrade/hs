@@ -5,6 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Segment } from "@/components/ui/segment";
 import { SettingsCard, Field, Toggle, Select, SaveBar } from "@/components/ui/settings";
+import { useToast } from "@/components/ui/toast";
 
 interface Rule {
   id: string;
@@ -113,10 +114,42 @@ function RuleCard({ rule, onToggle, onChannel }: { rule: Rule; onToggle: () => v
   );
 }
 
-export function VerificationSettingsView() {
+/**
+ * DB'deki kural durumlarını yerleşik tanımlarla birleştirir
+ * (description/title gibi metinler tanımlarda kalır; enabled/channel DB'den gelir).
+ */
+function mergeRules(
+  defaults: Rule[],
+  saved: Array<{ id: string; enabled?: boolean; channel?: string; updated?: string }> | undefined,
+): Rule[] {
+  if (!saved || saved.length === 0) return defaults;
+  const byId = new Map(saved.map((s) => [s.id, s]));
+  return defaults.map((d) => {
+    const s = byId.get(d.id);
+    return s
+      ? {
+          ...d,
+          enabled: s.enabled ?? d.enabled,
+          channel: s.channel ?? d.channel,
+          updated: s.updated ?? d.updated,
+        }
+      : d;
+  });
+}
+
+export function VerificationSettingsView({
+  initial,
+}: {
+  initial?: {
+    sms?: Array<{ id: string; enabled?: boolean; channel?: string; updated?: string }>;
+    mail?: Array<{ id: string; enabled?: boolean; channel?: string; updated?: string }>;
+  } | null;
+}) {
+  const toast = useToast();
   const [tab, setTab] = useState("sms");
-  const [smsRules, setSmsRules] = useState(SMS_RULES);
-  const [mailRules, setMailRules] = useState(MAIL_RULES);
+  const [smsRules, setSmsRules] = useState(() => mergeRules(SMS_RULES, initial?.sms));
+  const [mailRules, setMailRules] = useState(() => mergeRules(MAIL_RULES, initial?.mail));
+  const [busy, setBusy] = useState(false);
 
   const rules = tab === "sms" ? smsRules : mailRules;
   const setRules = tab === "sms" ? setSmsRules : setMailRules;
@@ -125,6 +158,54 @@ export function VerificationSettingsView() {
     setRules((prev) => prev.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)));
   const channel = (id: string, v: string) =>
     setRules((prev) => prev.map((r) => (r.id === id ? { ...r, channel: v } : r)));
+
+  const save = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const strip = (list: Rule[]) =>
+        list.map((r) => ({
+          id: r.id,
+          title: r.title,
+          enabled: r.enabled,
+          channel: r.channel,
+          updated: new Date().toLocaleString("tr-TR", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }));
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          key: "verification",
+          value: { sms: strip(smsRules), mail: strip(mailRules) },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast.error(data.error ?? "Kurallar kaydedilemedi.");
+        return false;
+      }
+      // Görünümdeki "Son güncelleme" alanlarını tazele.
+      const now = new Date().toLocaleString("tr-TR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      setSmsRules((prev) => prev.map((r) => ({ ...r, updated: now })));
+      setMailRules((prev) => prev.map((r) => ({ ...r, updated: now })));
+      toast.success("Doğrulama kuralları kaydedildi.");
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -162,7 +243,7 @@ export function VerificationSettingsView() {
         </div>
       </SettingsCard>
 
-      <SaveBar note="Kaydedilmemiş değişiklikler var." />
+      <SaveBar note="Kaydedilmemiş değişiklikler var." onSave={save} />
     </div>
   );
 }

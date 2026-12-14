@@ -9,10 +9,12 @@ import {
   fullName,
   type PageSlice,
 } from "./demo";
+import { createServiceClient } from "@/lib/supabase";
 
 /**
  * Cüzdanlar (/wallets) veri katmanı — TRON cüzdan listesi.
- * Supabase: members.tron_wallet kolonundan üretilir; şimdilik demo.
+ * Supabase: members.tron_wallet / wallet_network / wallet_checked_at (0005).
+ * DB yoksa/hata olursa demo veriye düşer (isDemo:true).
  */
 
 export interface WalletRow {
@@ -47,7 +49,7 @@ function randomAddress(): string {
   return `T${out}`;
 }
 
-/** Demo cüzdanlar — modül başında üretilir (2.525 kayıt, ~127 sayfa). */
+/** Demo cüzdanlar — DB yoksa üretilir. */
 const DEMO: WalletRow[] = (() => {
   const rows: WalletRow[] = Array.from({ length: 2525 }, (_, i) => ({
     id: `wal-${i}`,
@@ -62,7 +64,61 @@ const DEMO: WalletRow[] = (() => {
   return rows;
 })();
 
+interface MemberWalletRow {
+  id: string;
+  username: string;
+  first_name: string | null;
+  last_name: string | null;
+  tron_wallet: string;
+  wallet_network: string | null;
+  wallet_checked_at: string | null;
+  balance: number | null;
+  created_at: string;
+}
+
 export async function getWallets(q: WalletQuery): Promise<WalletResult> {
+  const db = createServiceClient();
+
+  if (db) {
+    try {
+      let query = db
+        .from("members")
+        .select(
+          "id, username, first_name, last_name, tron_wallet, wallet_network, wallet_checked_at, balance, created_at",
+          { count: "exact" },
+        )
+        .not("tron_wallet", "is", null)
+        .order("created_at", { ascending: false });
+
+      if (q.search) {
+        const s = `%${q.search}%`;
+        query = query.or(`username.ilike.${s},first_name.ilike.${s},last_name.ilike.${s},tron_wallet.ilike.${s}`);
+      }
+
+      const from = (q.page - 1) * q.pageSize;
+      query = query.range(from, from + q.pageSize - 1);
+
+      const { data, error, count } = await query;
+      if (error) throw error;
+
+      const rows: WalletRow[] = ((data ?? []) as unknown as MemberWalletRow[]).map((m) => ({
+        id: m.id,
+        username: m.username,
+        full_name:
+          [m.first_name, m.last_name].filter(Boolean).join(" ").trim() || "—",
+        address: m.tron_wallet,
+        network: m.wallet_network || "TRON (TRC20)",
+        balance: Number(m.balance ?? 0),
+        last_checked_at: m.wallet_checked_at,
+        created_at: m.created_at,
+      }));
+
+      return { rows, total: count ?? rows.length, isDemo: false };
+    } catch (e) {
+      console.error("[wallets] DB sorgusu başarısız, demo veriye düşülüyor:", e);
+    }
+  }
+
   const filtered = DEMO.filter((w) =>
     contains([w.username, w.full_name, w.address, w.network], q.search),
   );

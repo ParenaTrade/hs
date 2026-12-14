@@ -35,6 +35,31 @@ export function SupportView({ query, result }: { query: SupportQuery; result: Su
   const toast = useToast();
   const [detail, setDetail] = useState<SupportTicket | null>(null);
   const [reply, setReply] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const callSupport = async (payload: Record<string, unknown>, okMsg: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast.error(data.error ?? "İşlem başarısız oldu.");
+        return false;
+      }
+      toast.success(okMsg);
+      window.setTimeout(() => window.location.reload(), 600);
+      return true;
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const columns: Column<SupportTicket>[] = [
     {
@@ -51,7 +76,10 @@ export function SupportView({ query, result }: { query: SupportQuery; result: Su
       key: "username",
       header: "Üye",
       render: (r) => (
-        <a href={`/users/${r.id}`} className="font-medium text-primary hover:underline">
+        <a
+          href={r.member_id ? `/users/${r.member_id}` : "#"}
+          className="font-medium text-primary hover:underline"
+        >
           @{r.username}
         </a>
       ),
@@ -159,7 +187,7 @@ export function SupportView({ query, result }: { query: SupportQuery; result: Su
       <Modal
         open={detail !== null}
         onClose={() => setDetail(null)}
-        title={detail ? `Talep #${detail.id}` : ""}
+        title={detail ? `Talep #${detail.ticket_no ?? detail.id.slice(0, 8)}` : ""}
         description={detail?.subject}
         footer={
           <>
@@ -172,14 +200,29 @@ export function SupportView({ query, result }: { query: SupportQuery; result: Su
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`#${detail?.id} talebine yanıt gönderildi (demo).`);
-                setDetail(null);
-              }}
-              disabled={!reply.trim()}
+              disabled={busy || detail?.status === "Kapalı"}
+              onClick={() =>
+                void callSupport(
+                  { action: "close", ticketId: detail?.id },
+                  "Talep kapatıldı.",
+                ).then((ok) => ok && setDetail(null))
+              }
+              className="h-10 rounded-lg border border-danger px-4 text-sm font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-50"
+            >
+              Talebi Kapat
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void callSupport(
+                  { action: "reply", ticketId: detail?.id, message: reply },
+                  "Yanıt üye talebine işlendi.",
+                ).then((ok) => ok && setDetail(null))
+              }
+              disabled={!reply.trim() || busy}
               className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-50"
             >
-              Yanıt Gönder
+              {busy ? "Gönderiliyor…" : "Yanıt Gönder"}
             </button>
           </>
         }

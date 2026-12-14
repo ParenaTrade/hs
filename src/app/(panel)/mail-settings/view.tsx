@@ -7,15 +7,85 @@ import { Badge } from "@/components/ui/badge";
 import { SettingsCard, Field, Grid2, TextInput, Toggle, SaveBar } from "@/components/ui/settings";
 import { useToast } from "@/components/ui/toast";
 
-export function MailSettingsView() {
+interface SmtpInitial {
+  enabled?: boolean;
+  host?: string;
+  port?: string;
+  username?: string;
+  password?: string;
+  from?: string;
+}
+
+/** Ayarları backend'e gönderir; başarıda true. */
+async function postSettings(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    return { ok: res.ok && Boolean(data.ok), error: data.error };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export function MailSettingsView({ initial }: { initial: SmtpInitial | null }) {
   const toast = useToast();
-  const [enabled, setEnabled] = useState(true);
-  const [host, setHost] = useState("smtp.heraklesbet.com");
-  const [port, setPort] = useState("587");
-  const [username, setUsername] = useState("noreply@heraklesbet.com");
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [host, setHost] = useState(initial?.host ?? "smtp.heraklesbet.com");
+  const [port, setPort] = useState(initial?.port ?? "587");
+  const [username, setUsername] = useState(initial?.username ?? "noreply@heraklesbet.com");
   const [password, setPassword] = useState("");
-  const [from, setFrom] = useState("Heraklesbet <noreply@heraklesbet.com>");
+  const [from, setFrom] = useState(initial?.from ?? "Heraklesbet <noreply@heraklesbet.com>");
   const [testTo, setTestTo] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const save = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const value: Record<string, unknown> = { enabled, host, port, username, from };
+      // Parola boş bırakıldıysa mevcut parola korunur.
+      if (password) value.password = password;
+      else if (initial?.password) value.password = initial.password;
+
+      const res = await postSettings({ action: "save", key: "smtp", value });
+      if (!res.ok) {
+        toast.error(res.error ?? "Ayarlar kaydedilemedi.");
+        return false;
+      }
+      toast.success("SMTP ayarları kaydedildi.");
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runTest = async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testTo)) {
+      toast.error("Geçerli bir e-posta adresi girin.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "smtp-test", host, port }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast.error(data.error ?? "SMTP testi başarısız oldu.");
+        return;
+      }
+      toast.success(`${data.message} — alıcı: ${testTo}`);
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -70,7 +140,10 @@ export function MailSettingsView() {
         </Grid2>
       </SettingsCard>
 
-      <SettingsCard title="Test E-postası" description="Yapılandırmayı doğrulamak için tek gönderim yapın.">
+      <SettingsCard
+        title="Bağlantı Testi"
+        description="SMTP sunucusuna gerçek bir bağlantı kurup yanıtını (banner) doğrular."
+      >
         <Field label="Alıcı">
           <TextInput
             value={testTo}
@@ -82,21 +155,16 @@ export function MailSettingsView() {
         <div>
           <button
             type="button"
-            onClick={() => {
-              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testTo)) {
-                toast.error("Geçerli bir e-posta adresi girin.");
-                return;
-              }
-              toast.success(`Test e-postası ${testTo} adresine gönderildi (demo).`);
-            }}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
+            disabled={busy}
+            onClick={() => void runTest()}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1 disabled:opacity-60"
           >
-            <Send className="size-4" /> Test Gönder
+            <Send className="size-4" /> {busy ? "Test ediliyor…" : "Test Gönder"}
           </button>
         </div>
       </SettingsCard>
 
-      <SaveBar note="Kaydedilmemiş değişiklikler var." />
+      <SaveBar note="Kaydedilmemiş değişiklikler var." onSave={save} />
     </div>
   );
 }

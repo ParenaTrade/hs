@@ -15,7 +15,7 @@ import {
 import { FormModal, validateFields, type FieldDef } from "@/components/ui/form-modal";
 import { useToast } from "@/components/ui/toast";
 
-const INITIAL_ADMINS = [
+const DEFAULT_ADMINS = [
   { id: "1", name: "Riven Admin", chatId: "-1001234567890" },
   { id: "2", name: "Finans Ekibi", chatId: "-1009876543210" },
   { id: "3", name: "Risk Uyarıları", chatId: "-1001122334455" },
@@ -33,18 +33,79 @@ const ADMIN_FIELDS: FieldDef[] = [
   },
 ];
 
-export function TelegramBotView() {
+interface TelegramInitial {
+  enabled?: boolean;
+  token?: string;
+  brand?: string;
+  approver?: string;
+  chatId?: string;
+  admins?: Array<{ id: string; name: string; chatId: string }>;
+}
+
+export function TelegramBotView({ initial }: { initial: TelegramInitial | null }) {
   const toast = useToast();
-  const [enabled, setEnabled] = useState(true);
-  const [token, setToken] = useState("7842********:AAH-**************");
-  const [brand, setBrand] = useState("Heraklesbet");
-  const [approver, setApprover] = useState("adminriven");
-  const [chatId, setChatId] = useState("-1001234567890");
-  const [admins, setAdmins] = useState(INITIAL_ADMINS);
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [token, setToken] = useState(initial?.token ?? "");
+  const [brand, setBrand] = useState(initial?.brand ?? "Heraklesbet");
+  const [approver, setApprover] = useState(initial?.approver ?? "adminriven");
+  const [chatId, setChatId] = useState(initial?.chatId ?? "-1001234567890");
+  const [admins, setAdmins] = useState(
+    initial?.admins && initial.admins.length > 0 ? initial.admins : DEFAULT_ADMINS,
+  );
+  const [busy, setBusy] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({ name: "", chatId: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const save = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          key: "telegram",
+          value: { enabled, token, brand, approver, chatId, admins },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast.error(data.error ?? "Telegram ayarları kaydedilemedi.");
+        return false;
+      }
+      toast.success("Telegram ayarları kaydedildi.");
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runTest = async () => {
+    if (!enabled) {
+      toast.error("Telegram bildirimleri kapalı.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "telegram-test", token, chatId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast.error(data.error ?? "Test mesajı gönderilemedi.");
+        return;
+      }
+      toast.success(data.message);
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submitAdmin = () => {
     const errs = validateFields(ADMIN_FIELDS, form);
@@ -52,7 +113,7 @@ export function TelegramBotView() {
     if (Object.keys(errs).length > 0) return;
 
     setAdmins((prev) => [...prev, { id: String(Date.now()), name: form.name, chatId: form.chatId }]);
-    toast.success(`“${form.name}” yönetici listesine eklendi.`);
+    toast.success(`“${form.name}” yönetici listesine eklendi — Kaydet'e basın.`);
     setForm({ name: "", chatId: "" });
     setErrors({});
     setAddOpen(false);
@@ -73,10 +134,7 @@ export function TelegramBotView() {
         }
       />
 
-      <SettingsCard
-        title="Genel"
-        description="Değişiklikler otomatik kaydedilir."
-      >
+      <SettingsCard title="Genel" description="Ayarlar Kaydet ile kalıcı olarak kaydedilir.">
         <Toggle
           checked={enabled}
           onChange={setEnabled}
@@ -85,7 +143,7 @@ export function TelegramBotView() {
         />
         <Grid2>
           <Field label="Bot Token" hint="BotFather'dan alınan token.">
-            <TextInput value={token} onChange={setToken} mono />
+            <TextInput value={token} onChange={setToken} mono placeholder="123456:ABC-DEF…" />
           </Field>
           <Field label="Marka Adı">
             <TextInput value={brand} onChange={setBrand} />
@@ -157,16 +215,11 @@ export function TelegramBotView() {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => {
-            if (!enabled) {
-              toast.error("Telegram bildirimleri kapalı.");
-              return;
-            }
-            toast.success(`Test mesajı ${chatId} chat ID'sine gönderildi (demo).`);
-          }}
-          className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
+          disabled={busy}
+          onClick={() => void runTest()}
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1 disabled:opacity-60"
         >
-          <Send className="size-4" /> Test Mesajı Gönder
+          <Send className="size-4" /> {busy ? "Gönderiliyor…" : "Test Mesajı Gönder"}
         </button>
       </div>
 
@@ -191,7 +244,7 @@ export function TelegramBotView() {
         submitLabel="Ekle"
       />
 
-      <SaveBar note="Son değişiklikler kaydedilmedi." />
+      <SaveBar note="Son değişiklikler kaydedilmedi." onSave={save} />
     </div>
   );
 }

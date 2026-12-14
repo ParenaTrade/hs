@@ -7,33 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { FormModal, validateFields, type FieldDef } from "@/components/ui/form-modal";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-
-interface Template {
-  id: string;
-  name: string;
-  permissions: string[];
-}
-
-const ALL_PERMISSIONS = [
-  "Üye görüntüle", "Üye düzenle", "Üye banla", "Yatırım onayla", "Çekim onayla",
-  "Bakiye düzelt", "Bonus tanımla", "Bonus iptal et", "KYC onayla", "KYC reddet",
-  "Destek yanıtla", "Risk uyarısı kapat", "Çoklu hesap karar ver", "Rapor indir",
-  "Oyun yönet", "Sağlayıcı yönet", "Kategori yönet", "Site içeriği düzenle",
-  "Operatör yönet", "Yetki şablonu düzenle", "Aktivite logları gör", "Ayarları düzenle",
-  "Telegram bot yönet", "SMTP ayarları", "SMS ayarları", "Doğrulama ayarları",
-];
-
-const DEFAULT_TEMPLATES: Template[] = [
-  { id: "fin", name: "Finans", permissions: ALL_PERMISSIONS.slice(0, 13) },
-  {
-    id: "support",
-    name: "Canlı Destek",
-    permissions: ["Üye görüntüle", "Destek yanıtla", "KYC onayla", "KYC reddet", "Aktivite logları gör"],
-  },
-  { id: "ops", name: "Operasyon", permissions: ALL_PERMISSIONS.slice(4, 20) },
-  { id: "full", name: "Full Yetki", permissions: ALL_PERMISSIONS.slice(0, 22) },
-  { id: "super", name: "Süper Admin", permissions: ALL_PERMISSIONS },
-];
+import {
+  ALL_PERMISSIONS,
+  type PermissionTemplate as Template,
+} from "@/lib/data/permission-templates";
 
 const TEMPLATE_FIELDS: FieldDef[] = [
   {
@@ -56,9 +33,31 @@ const TEMPLATE_FIELDS: FieldDef[] = [
   },
 ];
 
-export function PermissionTemplatesView() {
+/** Backend'e şablon işlemi gönderir; başarıda true. */
+async function callTemplates(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string; row?: Template }> {
+  try {
+    const res = await fetch("/api/admin/permission-templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    return { ok: res.ok && Boolean(data.ok), error: data.error, row: data.row };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export function PermissionTemplatesView({
+  initial,
+  isDemo,
+}: {
+  initial: Template[];
+  isDemo: boolean;
+}) {
   const toast = useToast();
-  const [templates, setTemplates] = useState<Template[]>(DEFAULT_TEMPLATES);
+  const [templates, setTemplates] = useState<Template[]>(initial);
+  const [busy, setBusy] = useState(false);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Template | null>(null);
@@ -78,34 +77,91 @@ export function PermissionTemplatesView() {
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(TEMPLATE_FIELDS, form);
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
     const permissions = form.permissions.split(",").map((p) => p.trim()).filter(Boolean);
+    setBusy(true);
+    try {
+      const res = await callTemplates({
+        action: "upsert",
+        id: editing?.id,
+        name: form.name,
+        permissions,
+      });
+      if (!res.ok) {
+        toast.error(res.error ?? "Şablon kaydedilemedi.");
+        return;
+      }
 
-    if (editing) {
-      setTemplates((prev) =>
-        prev.map((t) => (t.id === editing.id ? { ...t, name: form.name, permissions } : t)),
-      );
-      toast.success(`“${form.name}” şablonu güncellendi.`);
-    } else {
-      setTemplates((prev) => [...prev, { id: `tpl-${Date.now()}`, name: form.name, permissions }]);
-      toast.success(`“${form.name}” şablonu oluşturuldu.`);
+      if (editing) {
+        setTemplates((prev) =>
+          prev.map((t) => (t.id === editing.id ? { ...t, name: form.name, permissions } : t)),
+        );
+        toast.success(`“${form.name}” şablonu güncellendi.`);
+      } else if (res.row) {
+        setTemplates((prev) => [...prev, { ...res.row!, permissions }]);
+        toast.success(`“${form.name}” şablonu oluşturuldu.`);
+      } else {
+        // DB kimlik döndürmediyse listeyi tazele.
+        toast.success(`“${form.name}” şablonu oluşturuldu.`);
+        window.setTimeout(() => window.location.reload(), 600);
+      }
+      setOpen(false);
+      setEditing(null);
+    } finally {
+      setBusy(false);
     }
-    setOpen(false);
-    setEditing(null);
   };
 
-  const setPerms = (id: string, permissions: string[]) =>
-    setTemplates((prev) => prev.map((t) => (t.id === id ? { ...t, permissions } : t)));
+  /** Bir şablonun yetkilerini kalıcı olarak günceller. */
+  const persistPerms = async (t: Template, permissions: string[], okMsg: string) => {
+    setBusy(true);
+    try {
+      const res = await callTemplates({ action: "upsert", id: t.id, name: t.name, permissions });
+      if (!res.ok) {
+        toast.error(res.error ?? "Yetkiler kaydedilemedi.");
+        return;
+      }
+      setTemplates((prev) => prev.map((x) => (x.id === t.id ? { ...x, permissions } : x)));
+      toast.success(okMsg);
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!pendingDelete) return;
-    setTemplates((prev) => prev.filter((t) => t.id !== pendingDelete.id));
-    toast.success(`“${pendingDelete.name}” şablonu silindi.`);
-    setPendingDelete(null);
+    setBusy(true);
+    try {
+      const res = await callTemplates({ action: "delete", id: pendingDelete.id });
+      if (!res.ok) {
+        toast.error(res.error ?? "Şablon silinemedi.");
+        return;
+      }
+      setTemplates((prev) => prev.filter((t) => t.id !== pendingDelete.id));
+      toast.success(`“${pendingDelete.name}” şablonu silindi.`);
+      setPendingDelete(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetDefaults = async () => {
+    setBusy(true);
+    try {
+      const res = await callTemplates({ action: "reset" });
+      if (!res.ok) {
+        toast.error(res.error ?? "Varsayılan şablonlar yüklenemedi.");
+        return;
+      }
+      toast.success("Varsayılan şablonlar yüklendi.");
+      window.setTimeout(() => window.location.reload(), 600);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -120,11 +176,9 @@ export function PermissionTemplatesView() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => {
-                setTemplates(DEFAULT_TEMPLATES);
-                toast.success("Varsayılan şablonlar yüklendi.");
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
+              disabled={busy}
+              onClick={() => void resetDefaults()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium text-fg-secondary transition-colors hover:bg-fill-1 disabled:opacity-60"
             >
               <RotateCcw className="size-3.5" /> Varsayılanları Yükle
             </button>
@@ -138,6 +192,12 @@ export function PermissionTemplatesView() {
           </div>
         }
       />
+
+      {isDemo && (
+        <div className="rounded-lg border border-warning bg-warning-soft px-4 py-2.5 text-[13px] text-fg-secondary">
+          Veritabanı bağlantısı kurulamadı — şablonlar demo modunda, değişiklikler kalıcı değil.
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {templates.map((t) => (
@@ -162,21 +222,17 @@ export function PermissionTemplatesView() {
             <div className="mt-auto flex items-center gap-2 border-t border-line pt-3">
               <button
                 type="button"
-                onClick={() => {
-                  setPerms(t.id, ALL_PERMISSIONS);
-                  toast.success(`“${t.name}” için tüm yetkiler seçildi.`);
-                }}
-                className="flex-1 rounded-md bg-fill-1 px-3 py-1.5 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-2"
+                disabled={busy}
+                onClick={() => void persistPerms(t, ALL_PERMISSIONS, `“${t.name}” için tüm yetkiler seçildi.`)}
+                className="flex-1 rounded-md bg-fill-1 px-3 py-1.5 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-2 disabled:opacity-60"
               >
                 Tümünü seç
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setPerms(t.id, []);
-                  toast.info(`“${t.name}” yetkileri temizlendi.`);
-                }}
-                className="flex-1 rounded-md bg-fill-1 px-3 py-1.5 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-2"
+                disabled={busy}
+                onClick={() => void persistPerms(t, [], `“${t.name}” yetkileri temizlendi.`)}
+                className="flex-1 rounded-md bg-fill-1 px-3 py-1.5 text-[12.5px] font-medium text-fg-secondary transition-colors hover:bg-fill-2 disabled:opacity-60"
               >
                 Temizle
               </button>
@@ -225,7 +281,7 @@ export function PermissionTemplatesView() {
           setOpen(false);
           setEditing(null);
         }}
-        onSubmit={submit}
+        onSubmit={() => void submit()}
         submitLabel={editing ? "Kaydet" : "Şablon Oluştur"}
       />
 
@@ -241,7 +297,7 @@ export function PermissionTemplatesView() {
           ) : null
         }
         confirmLabel="Sil"
-        onConfirm={confirmDelete}
+        onConfirm={() => void confirmDelete()}
         onCancel={() => setPendingDelete(null)}
       />
     </div>
