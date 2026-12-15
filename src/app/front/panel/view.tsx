@@ -13,6 +13,7 @@ import {
   Coins,
   Copy,
   Gift,
+  History,
   IdCard,
   Loader2,
   LogOut,
@@ -55,13 +56,22 @@ interface MemberProfile {
   updatedAt: string;
 }
 
-type TabId = "overview" | "deposit" | "withdraw" | "bonus" | "profile" | "invite" | "kyc";
+type TabId =
+  | "overview"
+  | "deposit"
+  | "withdraw"
+  | "bonus"
+  | "history"
+  | "profile"
+  | "invite"
+  | "kyc";
 
 const TABS: { id: TabId; label: string; icon: typeof Wallet }[] = [
   { id: "overview", label: "Özet", icon: Wallet },
   { id: "deposit", label: "Para Yatır", icon: ArrowDownLeft },
   { id: "withdraw", label: "Para Çek", icon: ArrowUpRight },
   { id: "bonus", label: "Bonus & Freespin", icon: BadgePercent },
+  { id: "history", label: "Geçmiş", icon: History },
   { id: "profile", label: "Profilim", icon: Users },
   { id: "invite", label: "Arkadaş Davet", icon: UserPlus },
   { id: "kyc", label: "KYC Doğrulama", icon: IdCard },
@@ -267,6 +277,7 @@ export function PanelView() {
         {tab === "deposit" && <DepositTab notify={notify} />}
         {tab === "withdraw" && <WithdrawTab member={member} notify={notify} onRefresh={load} />}
         {tab === "bonus" && <BonusTab notify={notify} onRefresh={load} />}
+        {tab === "history" && <HistoryTab onGoDeposit={() => setTab("deposit")} />}
         {tab === "profile" && <ProfileTab member={member} notify={notify} />}
         {tab === "invite" && <InviteTab member={member} notify={notify} />}
         {tab === "kyc" && <KycTab notify={notify} onRefresh={load} />}
@@ -697,6 +708,216 @@ function BonusTab({
           Freespin Al
         </button>
       </div>
+    </div>
+  );
+}
+
+/* ── Geçmiş — bahis ve işlem geçmişi (gerçek veri: /api/member/bet) ── */
+
+interface HistoryBet {
+  id: string;
+  market: string;
+  selection: string;
+  stake: number;
+  odds: number;
+  payout: number;
+  status: string;
+  createdAt: string;
+}
+
+interface HistoryTxn {
+  id: string;
+  type: string;
+  amount: number;
+  status: string;
+  provider: string;
+  createdAt: string;
+}
+
+const TXN_TR: Record<string, string> = {
+  deposit: "Yatırım",
+  withdrawal: "Çekim",
+  bet: "Bahis",
+  win: "Kazanç",
+  refund: "İade",
+  bonus: "Bonus",
+};
+
+function HistoryTab({ onGoDeposit }: { onGoDeposit: () => void }) {
+  const router = useRouter();
+  const [bets, setBets] = useState<HistoryBet[] | null>(null);
+  const [txns, setTxns] = useState<HistoryTxn[] | null>(null);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setError("");
+    setBets(null);
+    setTxns(null);
+    fetch("/api/member/bet", { cache: "no-store" })
+      .then(async (res) => {
+        if (!alive) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          bets?: HistoryBet[];
+          transactions?: HistoryTxn[];
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          setError(data.error ?? "Geçmiş yüklenemedi.");
+          return;
+        }
+        setBets(data.bets ?? []);
+        setTxns(data.transactions ?? []);
+      })
+      .catch(() => {
+        if (alive) setError("Ağ hatası — tekrar deneyin.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+
+  if (error) {
+    return (
+      <div className="space-y-3 py-8 text-center">
+        <p className="text-[13.5px] text-[#f87171]">{error}</p>
+        <button
+          type="button"
+          onClick={() => setReload((r) => r + 1)}
+          className="h-9 rounded-[5px] border border-[#1c3a5e] px-5 text-sm font-bold text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
+        >
+          Tekrar Dene
+        </button>
+      </div>
+    );
+  }
+
+  if (bets === null || txns === null) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-[#7e97bd]">
+        <Loader2 className="size-4 animate-spin" /> Geçmiş yükleniyor…
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[15px] font-bold text-[#e8b84b]">İşlem Geçmişi</h2>
+        <button
+          type="button"
+          onClick={() => setReload((r) => r + 1)}
+          className="h-8 rounded-lg border border-[#1c3a5e] px-3 text-[12.5px] font-bold text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
+        >
+          Yenile
+        </button>
+      </div>
+
+      {/* Bahisler */}
+      <section className="space-y-2">
+        <h3 className="text-[13px] font-black text-[#e8b84b]">Bahisler</h3>
+        {bets.length === 0 ? (
+          <div className="rounded-xl border border-[#1c3a5e] bg-[#0a1a30] px-4 py-8 text-center">
+            <p className="text-[13px] text-[#9db4d4]">
+              Henüz bahsiniz yok — oran seçerek ilk kuponunuzu oynayın.
+            </p>
+            <button
+              type="button"
+              onClick={() => router.push("/front/sports")}
+              className="mt-3 h-9 rounded-[5px] bg-[#e8b84b] px-5 text-sm font-black text-[#061224] transition-colors hover:bg-[#f2c966]"
+            >
+              Bahis Oyna
+            </button>
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {bets.map((b) => (
+              <li key={b.id} className="rounded-xl border border-[#1c3a5e] bg-[#0a1a30] px-3.5 py-3 text-[12.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-bold text-white">{b.market}</span>
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-black ${
+                      b.status === "Kazandı"
+                        ? "bg-[#4ade80]/15 text-[#4ade80]"
+                        : b.status === "Kaybetti"
+                          ? "bg-[#f87171]/15 text-[#f87171]"
+                          : "bg-[#e8b84b]/15 text-[#e8b84b]"
+                    }`}
+                  >
+                    {b.status}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-[#9db4d4]">{b.selection}</p>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-[#7e97bd]">
+                  <span>
+                    Tutar: <b className="text-white">{money(b.stake)}</b>
+                  </span>
+                  <span>
+                    Oran: <b className="text-[#33e0f2]">{b.odds.toFixed(2)}</b>
+                  </span>
+                  <span>
+                    Olası: <b className="text-[#4ade80]">{money(b.payout)}</b>
+                  </span>
+                  <span>{fmtDate(b.createdAt)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Para işlemleri */}
+      <section className="space-y-2">
+        <h3 className="text-[13px] font-black text-[#e8b84b]">Para İşlemleri</h3>
+        {txns.length === 0 ? (
+          <div className="rounded-xl border border-[#1c3a5e] bg-[#0a1a30] px-4 py-8 text-center">
+            <p className="text-[13px] text-[#9db4d4]">Henüz yatırım/çekim işleminiz yok.</p>
+            <button
+              type="button"
+              onClick={onGoDeposit}
+              className="mt-3 h-9 rounded-[5px] bg-[#33e0f2] px-5 text-sm font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
+            >
+              Para Yatır
+            </button>
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {txns.map((t) => (
+              <li
+                key={t.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[#1c3a5e] bg-[#0a1a30] px-3.5 py-3 text-[12.5px]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-bold text-white">
+                    {TXN_TR[t.type] ?? t.type}
+                    {t.provider ? ` · ${t.provider}` : ""}
+                  </p>
+                  <p className="text-[11.5px] text-[#7e97bd]">{fmtDate(t.createdAt)}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className={`font-black ${t.amount < 0 ? "text-[#f87171]" : "text-[#4ade80]"}`}>
+                    {t.amount < 0 ? "" : "+"}
+                    {money(t.amount)}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${
+                      t.status === "Onaylandı" || t.status === "Tamamlandı"
+                        ? "bg-[#4ade80]/15 text-[#4ade80]"
+                        : t.status === "Reddedildi"
+                          ? "bg-[#f87171]/15 text-[#f87171]"
+                          : "bg-[#e8b84b]/15 text-[#e8b84b]"
+                    }`}
+                  >
+                    {t.status}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

@@ -771,12 +771,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
                     icon: Ticket,
                     label: "Bahis Slip",
                     badge: slip.length,
-                    onClick: () =>
-                      notify(
-                        slip.length > 0
-                          ? `${slip.length} seçiminiz kuponunuzda.`
-                          : "Bahis slip'in boş — bir oran seçin."
-                      ),
+                    onClick: () => go("/front/sports"),
                   },
                   { icon: LogOut, label: "Çıkış", onClick: () => void logoutMember() },
                   { icon: Headphones, label: "Destek", dot: true, onClick: () => setChatOpen(true) },
@@ -802,12 +797,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
                     icon: Ticket,
                     label: "Bahis Slip",
                     badge: slip.length,
-                    onClick: () =>
-                      notify(
-                        slip.length > 0
-                          ? `${slip.length} seçiminiz kuponunuzda.`
-                          : "Bahis slip'in boş — bir oran seçin."
-                      ),
+                    onClick: () => go("/front/sports"),
                   },
                   { icon: Headphones, label: "Destek", dot: true, onClick: () => setChatOpen(true) },
                 ]
