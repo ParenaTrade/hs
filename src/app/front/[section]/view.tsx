@@ -75,7 +75,12 @@ export function SectionBody({ section }: { section: FrontSection }) {
       {section.kind === "promo" && <PromoBlock />}
       {section.kind === "minigames" && <MinigamesBlock />}
       {section.kind === "manager" && <ManagerBlock section={section} />}
-      {section.kind === "info" && <InfoBlock section={section} />}
+      {section.kind === "info" &&
+        (section.slug === "notifications" ? (
+          <NotificationsBlock section={section} />
+        ) : (
+          <InfoBlock section={section} />
+        ))}
     </>
   );
 }
@@ -918,6 +923,166 @@ function HistoryModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/* ── Gerçek bildirimler (/front/notifications) ──────────────────────── */
+
+interface NotifItem {
+  id: string;
+  channel: string;
+  subject: string;
+  body: string;
+  status: string;
+  createdAt: string;
+}
+
+function NotificationsBlock({ section }: { section: FrontSection }) {
+  const { go } = useFront();
+  const { loading, authed } = useMemberSession();
+  const [items, setItems] = useState<NotifItem[] | null>(null);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    if (!authed) {
+      setItems(null);
+      setError("");
+      return;
+    }
+    let alive = true;
+    setError("");
+    fetch("/api/member/notifications", { cache: "no-store" })
+      .then(async (res) => {
+        if (!alive) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          notifications?: NotifItem[];
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          setError(data.error ?? "Bildirimler yüklenemedi.");
+          return;
+        }
+        setItems(data.notifications ?? []);
+      })
+      .catch(() => {
+        if (alive) setError("Ağ hatası — tekrar deneyin.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [authed, reload]);
+
+  // Oturum henüz kontrol ediliyor
+  if (loading) {
+    return (
+      <section className="rounded-xl border border-[#1c3a5e] bg-[#0f2748] px-4 py-10 text-center text-[13px] text-[#7e97bd]">
+        Oturum kontrol ediliyor…
+      </section>
+    );
+  }
+
+  // Giriş yoksa — bildirimler üyeye özeldir
+  if (!authed) {
+    return (
+      <section className="rounded-xl border border-[#1c3a5e] bg-[#0f2748] px-4 py-10 text-center">
+        <p className="text-[13.5px] text-[#9db4d4]">
+          Bildirimlerinizi görmek için hesabınıza giriş yapın.
+        </p>
+        <button
+          type="button"
+          onClick={() => go("/front/login")}
+          className="mt-4 h-10 rounded-[5px] bg-[#33e0f2] px-6 text-sm font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
+        >
+          Giriş Yap
+        </button>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className="rounded-xl border border-[#1c3a5e] bg-[#0f2748] px-4 py-10 text-center">
+        <p className="text-[13.5px] text-[#f87171]">{error}</p>
+        <button
+          type="button"
+          onClick={() => setReload((r) => r + 1)}
+          className="mt-4 h-9 rounded-[5px] border border-[#1c3a5e] px-5 text-sm font-bold text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
+        >
+          Tekrar Dene
+        </button>
+      </section>
+    );
+  }
+
+  if (items === null) {
+    return (
+      <section className="rounded-xl border border-[#1c3a5e] bg-[#0f2748] px-4 py-10 text-center text-[13px] text-[#7e97bd]">
+        Bildirimler yükleniyor…
+      </section>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <section className="rounded-xl border border-[#1c3a5e] bg-[#0f2748] px-4 py-10 text-center">
+        <p className="text-[13.5px] text-[#9db4d4]">Henüz bildiriminiz yok.</p>
+        <p className="mt-1 text-[12.5px] text-[#7e97bd]">
+          Kampanya ve bonus duyuruları burada listelenecek.
+        </p>
+        <button
+          type="button"
+          onClick={() => go("/front/promotions")}
+          className="mt-4 h-9 rounded-[5px] bg-[#e8b84b] px-5 text-sm font-black text-[#061224] transition-colors hover:bg-[#f2c966]"
+        >
+          Promosyonları Gör
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-2.5">
+      {items.map((n) => (
+        <article
+          key={n.id}
+          className="rounded-xl border border-[#1c3a5e] bg-[#0f2748] px-4 py-3.5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={`size-2 shrink-0 rounded-full ${
+                  n.status === "failed" ? "bg-[#f87171]" : "bg-[#4ade80]"
+                }`}
+              />
+              <h3 className="truncate text-[14px] font-bold text-white">
+                {n.subject || n.channel}
+              </h3>
+            </div>
+            <span className="shrink-0 text-[11.5px] text-[#7e97bd]">{fmtDate(n.createdAt)}</span>
+          </div>
+          <p className="mt-1 whitespace-pre-line text-[13px] leading-relaxed text-[#9db4d4]">
+            {n.body}
+          </p>
+          <div className="mt-2 flex items-center gap-3 text-[11.5px] text-[#5f7ba3]">
+            <span className="rounded bg-[#16345c] px-1.5 py-0.5">{n.channel}</span>
+            {n.status === "queued" && <span>Kuyrukta</span>}
+            {n.status === "sent" && <span>Gönderildi</span>}
+            {n.status === "failed" && <span className="text-[#f87171]">Başarısız</span>}
+          </div>
+        </article>
+      ))}
+      {section.cta && (
+        <button
+          type="button"
+          onClick={() => go(section.cta!.route)}
+          className="mt-2 inline-flex h-10 items-center gap-2 rounded-[5px] bg-[#33e0f2] px-5 text-sm font-bold text-[#061224] transition-colors hover:bg-[#5feaf8]"
+        >
+          {section.cta.label} <ArrowRight className="size-4" />
+        </button>
+      )}
+    </section>
   );
 }
 
