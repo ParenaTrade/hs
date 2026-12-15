@@ -36,6 +36,8 @@ import {
 import { useMemberSession } from "@/hooks/use-member-session";
 import { ICON_MAP, useFrontContent } from "@/lib/front-content";
 import { routeForLabel } from "@/lib/front-routes";
+import { FRONT_SECTIONS } from "@/lib/front-sections";
+import { INFO_PAGE_SLUGS } from "@/lib/info-pages";
 import { Wordmark } from "@/components/wordmark";
 
 /* ── Menü verisi (rota bağlantılı) ─────────────────────────────────── */
@@ -99,6 +101,8 @@ interface FrontUi {
   slip: SlipItem[];
   addSlip: (item: SlipItem) => void;
   clearSlip: () => void;
+  /** Üye oturumunu tazeler (bakiye/üst bar güncellemesi için) */
+  refreshSession: () => void;
 }
 
 const FrontUiCtx = createContext<FrontUi | null>(null);
@@ -124,6 +128,18 @@ export function FrontShell({ children }: { children: ReactNode }) {
   const [chatMsgs, setChatMsgs] = useState<{ from: "bot" | "me"; text: string }[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [slip, setSlip] = useState<SlipItem[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Arama katmanı — Escape ile kapanır.
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSearchOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [searchOpen]);
 
   const notify = (msg: string) => {
     setNotice(msg);
@@ -170,8 +186,26 @@ export function FrontShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("hb:open-support", open);
   }, []);
 
+  // Arama — ön yüz bölümleri + Hakkımızda sayfaları üzerinde gerçek filtre.
+  const q = searchQuery.trim().toLocaleLowerCase("tr");
+  const searchResults =
+    q.length < 2
+      ? []
+      : [
+          ...FRONT_SECTIONS.filter(
+            (s) =>
+              s.title.toLocaleLowerCase("tr").includes(q) ||
+              (s.lead ?? "").toLocaleLowerCase("tr").includes(q)
+          ).map((s) => ({ label: s.title, sub: s.lead || "Bölüm", href: `/front/${s.slug}` })),
+          ...INFO_PAGE_SLUGS.filter((p) => p.title.toLocaleLowerCase("tr").includes(q)).map((p) => ({
+            label: p.title,
+            sub: "Hakkımızda sayfası",
+            href: `/front/info/${p.slug}`,
+          })),
+        ].slice(0, 8);
+
   return (
-    <FrontUiCtx.Provider value={{ notify, go, slip, addSlip, clearSlip }}>
+    <FrontUiCtx.Provider value={{ notify, go, slip, addSlip, clearSlip, refreshSession: session.refresh }}>
       <div className="min-h-screen bg-[#0a1a30] pb-16 text-white" style={{ fontFamily: "var(--font-pf)" }}>
         {/* 1 · Duyuru bandı */}
         {tickerOpen && content.ticker && (
@@ -241,7 +275,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 aria-label="Ara"
-                onClick={() => notify("Arama kutusu yakında…")}
+                onClick={() => setSearchOpen(true)}
                 className="rounded p-1.5 hover:bg-white/10 hover:text-white"
               >
                 <Search className="size-4" />
@@ -402,7 +436,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
 
             <button
               type="button"
-              onClick={() => notify("Arama kutusu yakında…")}
+              onClick={() => setSearchOpen(true)}
               className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1c3a5e] text-[#9db4d4] hover:text-white sm:flex"
               aria-label="Ara"
             >
@@ -528,6 +562,67 @@ export function FrontShell({ children }: { children: ReactNode }) {
             className="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#33e0f2]/40 bg-[#0f2748] px-4 py-2.5 text-[13px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
           >
             {notice}
+          </div>
+        )}
+
+        {/* Arama katmanı — gerçek bölüm/sayfa araması */}
+        {searchOpen && (
+          <div
+            className="fixed inset-0 z-[60] flex items-start justify-center bg-[#061224]/85 px-3 pt-[12vh]"
+            onClick={() => setSearchOpen(false)}
+          >
+            <div
+              className="w-full max-w-lg overflow-hidden rounded-xl border border-[#1c3a5e] bg-[#0d2142] shadow-[0_24px_60px_rgba(0,0,0,.6)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 border-b border-[#1c3a5e] px-4">
+                <Search className="size-4 shrink-0 text-[#7e97bd]" />
+                <input
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Bölüm veya sayfa ara…"
+                  aria-label="Ara"
+                  className="h-12 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-[#5f7ba3]"
+                />
+                <button
+                  type="button"
+                  aria-label="Aramayı kapat"
+                  onClick={() => setSearchOpen(false)}
+                  className="rounded p-1 text-[#7e97bd] transition-colors hover:text-white"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-2">
+                {searchResults.length === 0 ? (
+                  <p className="px-3 py-6 text-center text-[13px] text-[#7e97bd]">
+                    {q.length < 2
+                      ? "Aramak için en az 2 karakter yazın."
+                      : `“${searchQuery}” için sonuç bulunamadı.`}
+                  </p>
+                ) : (
+                  searchResults.map((r) => (
+                    <button
+                      key={`${r.href}|${r.label}`}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setSearchQuery("");
+                        go(r.href);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white/10"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-white">{r.label}</span>
+                        <span className="block truncate text-[12px] text-[#7e97bd]">{r.sub}</span>
+                      </span>
+                      <ArrowRight className="size-4 shrink-0 text-[#33e0f2]" />
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         )}
 

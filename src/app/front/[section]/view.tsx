@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, ChevronDown, Copy, Play } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Copy, Play, X } from "lucide-react";
 import {
   BINGO_ROOMS,
   CASINO_TABLES,
@@ -24,7 +24,7 @@ import {
   VIRTUAL_GAMES,
   type FrontSection,
 } from "@/lib/front-sections";
-import { usePlayGate } from "@/hooks/use-member-session";
+import { useMemberSession, usePlayGate } from "@/hooks/use-member-session";
 import { useFront, type SlipItem } from "../shell";
 
 /* ── Köprü ─────────────────────────────────────────────────────────── */
@@ -250,8 +250,55 @@ function OddBtn({ label, odd, onPick }: { label: string; odd: string; onPick: ()
 }
 
 function SlipPanel() {
-  const { notify, slip, clearSlip } = useFront();
+  const { notify, go, slip, clearSlip, refreshSession } = useFront();
+  const { loading, authed } = useMemberSession();
+  const [stake, setStake] = useState("100");
+  const [busy, setBusy] = useState(false);
   const total = slip.reduce((acc, s) => acc * Number(s.odd.replace(",", ".")), 1);
+  const stakeNum = Number(stake.replace(",", "."));
+  const potential = Number.isFinite(stakeNum) && stakeNum > 0 ? stakeNum * total : 0;
+
+  /** Kuponu gerçekten oyna: /api/member/bet → bakiye düşer, bets satırı açılır. */
+  const confirmBet = async () => {
+    if (busy || slip.length === 0) return;
+    if (loading) {
+      notify("Oturum kontrol ediliyor…");
+      return;
+    }
+    if (!authed) {
+      notify("Bahis oynamak için giriş yapmalısınız.");
+      go("/front/login");
+      return;
+    }
+    if (!Number.isFinite(stakeNum) || stakeNum < 1) {
+      notify("Geçerli bir tutar girin (min ₺1).");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/member/bet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stake: stakeNum,
+          selections: slip.map((s) => ({ match: s.match, pick: s.pick, odd: s.odd })),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        notify(data.error ?? "Bahis oluşturulamadı, tekrar deneyin.");
+        return;
+      }
+      notify(data.message ?? "Kupon oluşturuldu.");
+      clearSlip();
+      refreshSession(); // üst bardaki bakiyeyi güncelle
+    } catch {
+      notify("Ağ hatası — tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <aside className="h-fit rounded-xl border border-[#1c3a5e] bg-[#0f2748] lg:sticky lg:top-4">
       <div className="flex items-center justify-between border-b border-[#1c3a5e] bg-[#0c2040] px-4 py-3">
@@ -293,16 +340,33 @@ function SlipPanel() {
             <span className="font-black text-[#e8b84b]">{total.toFixed(2)}</span>
           </div>
         )}
+        {slip.length > 0 && (
+          <div className="space-y-2 rounded-lg bg-[#0a1a30] p-2.5">
+            <label className="flex items-center justify-between gap-2 text-[12.5px] text-[#9db4d4]">
+              Bahis Tutarı (₺)
+              <input
+                value={stake}
+                onChange={(e) => setStake(e.target.value)}
+                inputMode="decimal"
+                aria-label="Bahis tutarı"
+                className="h-8 w-24 rounded-md border border-[#1c3a5e] bg-[#0f2748] px-2 text-right text-[13px] font-bold text-white outline-none transition-colors focus:border-[#33e0f2]"
+              />
+            </label>
+            <div className="flex items-center justify-between text-[12.5px]">
+              <span className="text-[#9db4d4]">Olası Kazanç</span>
+              <span className="font-black text-[#4ade80]">
+                ₺{potential.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+          </div>
+        )}
         <button
           type="button"
-          disabled={slip.length === 0}
-          onClick={() => {
-            notify(`Kupon onaylandı (${slip.length} seçim) — demo modda bakiye düşülmez.`);
-            clearSlip();
-          }}
+          disabled={slip.length === 0 || busy}
+          onClick={() => void confirmBet()}
           className="h-10 w-full rounded-lg bg-[#33e0f2] text-[14px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8] disabled:cursor-not-allowed disabled:bg-[#1c3a5e] disabled:text-[#5f7ba3]"
         >
-          Bahsi Onayla
+          {busy ? "Oynanıyor…" : "Bahsi Onayla"}
         </button>
       </div>
     </aside>
@@ -626,6 +690,23 @@ function MinigamesBlock() {
 
 function ManagerBlock({ section }: { section: FrontSection }) {
   const { notify, go } = useFront();
+  const { loading, authed } = useMemberSession();
+  const [histOpen, setHistOpen] = useState(false);
+
+  /** İşlem geçmişi oturum ister — yoksa giriş sayfasına yönlendirir. */
+  const openHistory = () => {
+    if (loading) {
+      notify("Oturum kontrol ediliyor…");
+      return;
+    }
+    if (!authed) {
+      notify("İşlem geçmişinizi görmek için giriş yapmalısınız.");
+      go("/front/login");
+      return;
+    }
+    setHistOpen(true);
+  };
+
   return (
     <>
       {section.videoUrl && (
@@ -646,20 +727,197 @@ function ManagerBlock({ section }: { section: FrontSection }) {
       <section className="flex flex-wrap gap-3">
         <button
           type="button"
-          onClick={() => notify("Herakles Manager paneli — demo modda bağlantı yok.")}
+          onClick={() => go("/front/panel")}
           className="h-10 rounded-[5px] bg-[#e8b84b] px-5 text-sm font-black text-[#061224] transition-colors hover:bg-[#f2c966]"
         >
           Panele Git
         </button>
         <button
           type="button"
-          onClick={() => notify("İşlem geçmişiniz demo modda boş.")}
+          onClick={openHistory}
           className="h-10 rounded-[5px] border border-[#1c3a5e] px-5 text-sm font-bold text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
         >
           İşlem Geçmişi
         </button>
       </section>
+      {histOpen && <HistoryModal onClose={() => setHistOpen(false)} />}
     </>
+  );
+}
+
+/* ── İşlem geçmişi modali (gerçek veri: /api/member/bet) ────────────── */
+
+interface HistoryBet {
+  id: string;
+  market: string;
+  selection: string;
+  stake: number;
+  odds: number;
+  payout: number;
+  status: string;
+  createdAt: string;
+}
+
+interface HistoryTxn {
+  id: string;
+  type: string;
+  amount: number;
+  status: string;
+  provider: string;
+  createdAt: string;
+}
+
+const fmtDate = (iso: string) => {
+  try {
+    return new Date(iso).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return iso;
+  }
+};
+
+const fmtMoney = (n: number) =>
+  `₺${n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function HistoryModal({ onClose }: { onClose: () => void }) {
+  const [bets, setBets] = useState<HistoryBet[] | null>(null);
+  const [txns, setTxns] = useState<HistoryTxn[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/member/bet", { cache: "no-store" })
+      .then(async (res) => {
+        if (!alive) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          bets?: HistoryBet[];
+          transactions?: HistoryTxn[];
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          setError(data.error ?? "Geçmiş yüklenemedi.");
+          return;
+        }
+        setBets(data.bets ?? []);
+        setTxns(data.transactions ?? []);
+      })
+      .catch(() => {
+        if (alive) setError("Ağ hatası — tekrar deneyin.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[#061224]/85 px-3 py-[8vh]"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl overflow-hidden rounded-xl border border-[#1c3a5e] bg-[#0d2142] shadow-[0_24px_60px_rgba(0,0,0,.6)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-[#1c3a5e] bg-[#0c2040] px-4 py-3">
+          <span className="text-[14px] font-black">İşlem Geçmişi</span>
+          <button
+            type="button"
+            aria-label="Kapat"
+            onClick={onClose}
+            className="rounded p-1 text-[#7e97bd] transition-colors hover:text-white"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[65vh] space-y-5 overflow-y-auto p-4">
+          {error && <p className="text-center text-[13px] text-[#f87171]">{error}</p>}
+          {!error && (bets === null || txns === null) && (
+            <p className="py-8 text-center text-[13px] text-[#7e97bd]">Yükleniyor…</p>
+          )}
+
+          {!error && bets !== null && txns !== null && (
+            <>
+              {/* Son bahisler */}
+              <section>
+                <h3 className="mb-2 text-[13px] font-black text-[#e8b84b]">Son Bahisler</h3>
+                {bets.length === 0 ? (
+                  <p className="rounded-lg bg-[#0a1a30] px-3 py-4 text-center text-[12.5px] text-[#7e97bd]">
+                    Henüz bahsiniz yok — oran seçerek ilk kuponunuzu oynayın.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {bets.map((b) => (
+                      <li key={b.id} className="rounded-lg bg-[#0a1a30] px-3 py-2.5 text-[12.5px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-bold text-white">{b.market}</span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-black ${
+                              b.status === "Kazandı"
+                                ? "bg-[#4ade80]/15 text-[#4ade80]"
+                                : b.status === "Kaybetti"
+                                  ? "bg-[#f87171]/15 text-[#f87171]"
+                                  : "bg-[#e8b84b]/15 text-[#e8b84b]"
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[#9db4d4]">{b.selection}</p>
+                        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-[#7e97bd]">
+                          <span>Tutar: <b className="text-white">{fmtMoney(b.stake)}</b></span>
+                          <span>Oran: <b className="text-[#33e0f2]">{b.odds.toFixed(2)}</b></span>
+                          <span>Olası: <b className="text-[#4ade80]">{fmtMoney(b.payout)}</b></span>
+                          <span>{fmtDate(b.createdAt)}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* Son işlemler */}
+              <section>
+                <h3 className="mb-2 text-[13px] font-black text-[#e8b84b]">Son İşlemler</h3>
+                {txns.length === 0 ? (
+                  <p className="rounded-lg bg-[#0a1a30] px-3 py-4 text-center text-[12.5px] text-[#7e97bd]">
+                    Henüz yatırım/çekim işleminiz yok.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {txns.map((t) => (
+                      <li
+                        key={t.id}
+                        className="flex items-center justify-between gap-3 rounded-lg bg-[#0a1a30] px-3 py-2.5 text-[12.5px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-white">
+                            {t.type}
+                            {t.provider ? ` · ${t.provider}` : ""}
+                          </p>
+                          <p className="text-[11.5px] text-[#7e97bd]">{fmtDate(t.createdAt)}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p
+                            className={`font-black ${
+                              t.type === "Çekim" ? "text-[#f87171]" : "text-[#4ade80]"
+                            }`}
+                          >
+                            {t.type === "Çekim" ? "-" : "+"}
+                            {fmtMoney(t.amount)}
+                          </p>
+                          <p className="text-[11px] text-[#7e97bd]">{t.status}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
