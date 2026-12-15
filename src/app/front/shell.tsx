@@ -28,13 +28,14 @@ import {
   Tv,
   User,
   UserPlus,
+  Wrench,
   X,
   Zap,
   Rocket,
   Star,
 } from "lucide-react";
 import { useMemberSession } from "@/hooks/use-member-session";
-import { ICON_MAP, useFrontContent } from "@/lib/front-content";
+import { ICON_MAP, useFrontContent, useFrontHome } from "@/lib/front-content";
 import { routeForLabel } from "@/lib/front-routes";
 import { FRONT_SECTIONS } from "@/lib/front-sections";
 import { INFO_PAGE_SLUGS } from "@/lib/info-pages";
@@ -81,8 +82,6 @@ const ICON_ROW = [
   { label: "Dikkat", icon: Bell, href: "https://t.me/heraklesbetadres" },
 ];
 
-const TOP_LINKS = ["Hakkımızda", "Bayilik Sistemi", "İletişim Kanallarımız", "Turnuvalar"];
-
 /* ── Ortam (bildirim + yönlendirme + kupon) ────────────────────────── */
 
 export interface SlipItem {
@@ -119,6 +118,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [content] = useFrontContent();
+  const home = useFrontHome();
   const [tickerOpen, setTickerOpen] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -204,6 +204,40 @@ export function FrontShell({ children }: { children: ReactNode }) {
           })),
         ].slice(0, 8);
 
+  // Bakım modu (Site İçeriği > Anasayfa) — tüm /front sayfaları bakım ekranına döner.
+  if (home.maintenance) {
+    return (
+      <div
+        className="flex min-h-screen flex-col items-center justify-center bg-[#0a1a30] px-6 text-center"
+        style={{ fontFamily: "var(--font-pf)" }}
+      >
+        <div className="flex size-16 items-center justify-center rounded-full border border-[#1c3a5e] bg-[#0f2748]">
+          <Wrench className="size-7 text-[#e8b84b]" />
+        </div>
+        <h1 className="mt-5 text-2xl font-black sm:text-3xl">Sitemiz Bakımda</h1>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-[#9db4d4]">
+          Heraklesbet kısa süreli bakım altında. En kısa sürede yeniden hizmetinizdeyiz —
+          lütfen daha sonra tekrar deneyin.
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex h-10 items-center rounded-[5px] bg-[#33e0f2] px-6 text-sm font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
+          >
+            Yenile
+          </button>
+          <Link
+            href="/login"
+            className="inline-flex h-10 items-center rounded-[5px] border border-[#1c3a5e] px-6 text-sm font-bold text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
+          >
+            Yönetici Girişi
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <FrontUiCtx.Provider value={{ notify, go, slip, addSlip, clearSlip, refreshSession: session.refresh }}>
       <div className="min-h-screen bg-[#0a1a30] pb-16 text-white" style={{ fontFamily: "var(--font-pf)" }}>
@@ -238,20 +272,20 @@ export function FrontShell({ children }: { children: ReactNode }) {
               <Flag className="size-3.5" /> 🇹🇷 TR <ChevronDown className="size-3" />
             </button>
             <nav className="hidden items-center gap-4 md:flex">
-              {TOP_LINKS.map((l) => {
-                const route = routeForLabel(l);
+              {content.topLinks.map((l) => {
+                const route = l.route || routeForLabel(l.label);
                 return route ? (
-                  <Link key={l} href={route} className="transition-colors hover:text-white">
-                    {l}
+                  <Link key={l.id} href={route} className="transition-colors hover:text-white">
+                    {l.label}
                   </Link>
                 ) : (
                   <button
-                    key={l}
+                    key={l.id}
                     type="button"
-                    onClick={() => notify(`${l} sayfası hazırlanıyor…`)}
+                    onClick={() => notify(`${l.label} sayfası hazırlanıyor…`)}
                     className="transition-colors hover:text-white"
                   >
-                    {l}
+                    {l.label}
                   </button>
                 );
               })}

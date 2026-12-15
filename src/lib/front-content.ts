@@ -7,8 +7,10 @@ import {
   mergeFrontContent,
   type FrontContent,
 } from "@/lib/front-content-core";
+import { mergeSiteHome, type SiteHome } from "@/lib/site-home";
 
 export * from "@/lib/front-content-core";
+export * from "@/lib/site-home";
 
 /* ── Kalıcı depolama — DB (settings.site_content) + yerel önbellek ──── */
 
@@ -75,4 +77,34 @@ export function useFrontContent(): [FrontContent, (c: FrontContent) => void] {
   }, []);
 
   return [content, save];
+}
+
+/* ── Anasayfa ayarları (settings.site_home) ─────────────────────────── */
+
+/** /front anasayfa ayarlarını çeker; hata durumunda varsayılan (bakım kapalı) — erişim kesilmesin. */
+export async function fetchFrontHome(): Promise<SiteHome> {
+  try {
+    const res = await fetch("/api/front/home", { cache: "no-store" });
+    if (res.ok) return mergeSiteHome(await res.json());
+  } catch {
+    /* fail-open: bakım modu varsayılan olarak kapalı */
+  }
+  return mergeSiteHome(null);
+}
+
+/** Anasayfa ayarları — kabuk (bakım modu) ve ana sayfa (pop-up/giriş modalı) kullanır. */
+export function useFrontHome(): SiteHome {
+  const [home, setHome] = useState<SiteHome>(() => mergeSiteHome(null));
+
+  useEffect(() => {
+    let alive = true;
+    void fetchFrontHome().then((h) => {
+      if (alive) setHome(h);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return home;
 }

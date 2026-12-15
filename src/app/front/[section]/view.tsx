@@ -25,13 +25,18 @@ import {
   type FrontSection,
 } from "@/lib/front-sections";
 import { useMemberSession, usePlayGate } from "@/hooks/use-member-session";
+import { useFrontContent } from "@/lib/front-content";
 import { useFront, type SlipItem } from "../shell";
 
 /* ── Köprü ─────────────────────────────────────────────────────────── */
 
 /** Bölüm gövdesi — kabuk (FrontShell) sayfanın içinde, bu içerik Suspense altında akar. */
-export function SectionBody({ section }: { section: FrontSection }) {
+export function SectionBody({ section: base }: { section: FrontSection }) {
   const { go } = useFront();
+  const [content] = useFrontContent();
+  // Site İçeriği sekmelerinden (Bayilik/VIP) kaydedilen içerik varsa yerleşik bölümü ez.
+  const override = content.sectionOverrides?.[base.slug];
+  const section: FrontSection = override ? { ...base, ...override } : base;
   return (
     <>
       {/* Sayfa başlığı */}

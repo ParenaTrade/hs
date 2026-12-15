@@ -146,6 +146,40 @@ export interface FrontFooterCol {
   links: string[];
 }
 
+/** Üst bar (header) bağlantısı */
+export interface FrontTopLink {
+  id: string;
+  label: string;
+  /** Boş bırakılırsa etikete göre otomatik rota aranır (routeForLabel). */
+  route: string;
+}
+
+/** Anasayfadaki öne çıkan maç — oran butonları kupona seçim ekler. */
+export interface FrontFeaturedMatch {
+  id: string;
+  league: string;
+  time: string;
+  home: string;
+  away: string;
+  /** MS 1 */
+  o1: string;
+  /** Beraberlik — boşsa buton gösterilmez */
+  ox: string;
+  /** MS 2 */
+  o2: string;
+}
+
+/** Bilgi bölümü (Bayilik, VIP …) için admin içeriği — yoksa yerleşik bölüm kullanılır. */
+export interface FrontSectionOverride {
+  title: string;
+  kicker: string;
+  lead: string;
+  features: { title: string; desc: string }[];
+  list: { title: string; meta: string; note?: string }[];
+  cta: { label: string; route: string };
+  table?: { head: string[]; rows: string[][] };
+}
+
 export interface FrontContent {
   /** Site logosu — veri URL'i veya /heraklesbet/... yolu; boşsa metin logo kullanılır. */
   logo: string;
@@ -157,6 +191,12 @@ export interface FrontContent {
   footerAbout: string;
   footerLicense: string;
   footerCols: FrontFooterCol[];
+  /** Üst bar bağlantıları — admin "Header Linkleri" sekmesinden yönetilir. */
+  topLinks: FrontTopLink[];
+  /** Anasayfadaki öne çıkan maçlar — oranlar kupona eklenir. */
+  featuredMatches: FrontFeaturedMatch[];
+  /** Bilgi bölümü içerik ezmesi (ör. affiliate, vip) — admin sekmelerinden düzenlenir. */
+  sectionOverrides: Partial<Record<string, FrontSectionOverride>>;
   /** Hakkımızda alt sayfaları — admin panelinden düzenlenebilir. */
   infoPages: FrontInfoPage[];
   updatedAt: number | null;
@@ -243,6 +283,19 @@ export function defaultFrontContent(): FrontContent {
         links: ["İletişim Kanallarımız", "Bayilik Sistemi", "Affiliate", "Canlı Destek", "SSS"],
       },
     ],
+    topLinks: [
+      { id: "tl1", label: "Hakkımızda", route: "/front/info/hakkimizda" },
+      { id: "tl2", label: "Bayilik Sistemi", route: "/front/info/bayilik-sistemi" },
+      { id: "tl3", label: "İletişim Kanallarımız", route: "/front/info/iletisim" },
+      { id: "tl4", label: "Turnuvalar", route: "/front/tournaments" },
+    ],
+    featuredMatches: [
+      { id: "fm1", league: "Süper Lig", time: "Bugün 20:00", home: "Herakles FK", away: "Olympus SK", o1: "1.85", ox: "3.40", o2: "4.10" },
+      { id: "fm2", league: "Premier Lig", time: "Bugün 22:30", home: "Thunder FC", away: "Azure United", o1: "2.10", ox: "3.25", o2: "3.55" },
+      { id: "fm3", league: "La Liga", time: "Yarın 21:00", home: "Costa Blanco", away: "Real Mar", o1: "1.70", ox: "3.60", o2: "4.80" },
+      { id: "fm4", league: "NBA", time: "Yarın 03:00", home: "New York Stars", away: "LA Waves", o1: "1.62", ox: "", o2: "2.35" },
+    ],
+    sectionOverrides: {},
     updatedAt: null,
     infoPages: defaultInfoPages(),
   };
@@ -258,6 +311,14 @@ export function mergeFrontContent(saved: Partial<FrontContent> | null | undefine
   const defaults = defaultInfoPages();
   const savedPages = Array.isArray(saved.infoPages) ? saved.infoPages : [];
   merged.infoPages = defaults.map((d) => savedPages.find((p) => p && p.slug === d.slug) ?? d);
+  // Bu sürümde eklenen alanlar eski kayıtlarda yok/null olabilir → güvenli varsayılana dön.
+  if (Array.isArray(saved.topLinks)) merged.topLinks = saved.topLinks;
+  if (Array.isArray(saved.featuredMatches)) merged.featuredMatches = saved.featuredMatches;
+  if (saved.sectionOverrides && typeof saved.sectionOverrides === "object") {
+    merged.sectionOverrides = saved.sectionOverrides;
+  } else {
+    merged.sectionOverrides = {};
+  }
   return merged;
 }
 
