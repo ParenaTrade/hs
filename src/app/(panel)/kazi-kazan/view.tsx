@@ -132,6 +132,56 @@ export function KaziKazanView({ initial }: { initial: ScratchData }) {
   const togglePrize = (id: string) =>
     setPrizes((prev) => prev.map((p) => (p.id === id ? { ...p, active: !p.active } : p)));
 
+  /** Ayarları + ödül tablosunu DB'ye yazar (scratch.save). */
+  const handleSave = async (): Promise<boolean> => {
+    const price = Number(String(ticketPrice).replace(",", "."));
+    const limit = Number(String(dailyLimit).replace(",", "."));
+    if (!Number.isFinite(price) || price < 0) {
+      toast.error("Geçerli bir bilet fiyatı girin.");
+      return false;
+    }
+    if (!Number.isFinite(limit) || limit < 0 || !Number.isInteger(limit)) {
+      toast.error("Günlük limit tam sayı olmalı.");
+      return false;
+    }
+    if (prizes.length === 0) {
+      toast.error("En az bir ödül tanımlayın.");
+      return false;
+    }
+    try {
+      const res = await fetch("/api/admin/scratch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          config: { active: enabled, ticketPrice: price, dailyLimit: limit },
+          prizes: prizes.map((p) => ({
+            id: p.id,
+            key: p.key,
+            label: p.label,
+            amount: p.amount,
+            weight: p.weight,
+            color: p.color,
+            grand: p.grand,
+            active: p.active,
+            order: p.order,
+          })),
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return false;
+      }
+      toast.success(out.message ?? "Kazı kazan ayarları kaydedildi.");
+      router.refresh();
+      return true;
+    } catch {
+      toast.error("Kaydedilemedi — ağ hatası.");
+      return false;
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -334,7 +384,7 @@ export function KaziKazanView({ initial }: { initial: ScratchData }) {
         </div>
       </SettingsCard>
 
-      <SaveBar note="Kaydedilmemiş değişiklikler var." />
+      <SaveBar note="Kaydedilmemiş değişiklikler var." onSave={handleSave} />
 
       <FormModal
         open={open}

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, ShieldCheck, Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
-import { SettingsCard, Field, TextInput, SaveBar } from "@/components/ui/settings";
+import { SettingsCard, Field, TextInput } from "@/components/ui/settings";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -233,7 +233,7 @@ export function SecurityView({ data }: { data: SecurityData }) {
         emptyHint="Başka cihazda giriş yapılmamış."
       />
 
-      <SaveBar note="2FA değişiklikleri anında uygulanır." />
+      {/* 2FA ve oturum işlemleri anında uygulanır — ayrı kayıt adımı yoktur. */}
 
       <ConfirmDialog
         open={closeAllOpen}
