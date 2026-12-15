@@ -13,16 +13,40 @@ export function Wordmark({ className = "text-xl" }: { className?: string }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     setFailed(false);
-    setLogo(loadFrontContent().logo ?? "");
+
+    const apply = (value: string) => {
+      if (alive) setLogo(value ?? "");
+    };
+
+    // 1) Veritabanı (settings.site_content) — Site İçeriği sayfasından yönetilir.
+    // 2) Başarısızsa yerel önbellek, o da yoksa boş (metin logo).
+    void (async () => {
+      try {
+        const res = await fetch("/api/front/content", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as { logo?: string };
+          apply(data.logo ?? "");
+          return;
+        }
+      } catch {
+        /* ağ hatası → yerel önbellek */
+      }
+      apply(loadFrontContent().logo ?? "");
+    })();
+
     const onStorage = (e: StorageEvent) => {
       if (e.key === FRONT_CONTENT_KEY) {
         setFailed(false);
-        setLogo(loadFrontContent().logo ?? "");
+        apply(loadFrontContent().logo ?? "");
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      alive = false;
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   if (logo && !failed) {

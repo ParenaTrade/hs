@@ -11,8 +11,8 @@ import {
   DEFAULT_LOGO,
   ICON_OPTIONS,
   PRESET_IMAGES,
+  fetchFrontContent,
   isVideoLogo,
-  loadFrontContent,
   readImageFile,
   saveFrontContent,
   type FrontContent,
@@ -26,6 +26,8 @@ interface Slide {
   alt: string;
   order: number;
   required: boolean;
+  /** Yüklenmiş görsel (data URL) — varsa satırda önizlenir. */
+  image?: string;
 }
 
 const INITIAL_SLIDES: Slide[] = [
@@ -56,15 +58,62 @@ function HomeTab() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploadId, setUploadId] = useState<string | null>(null);
 
+  // Kayıtlı anasayfa ayarlarını DB'den (settings.site_home) yükle.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/admin/settings?key=site_home", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { value?: Record<string, unknown> | null };
+        const v = data.value;
+        if (!v || typeof v !== "object") return;
+        if (Array.isArray(v.slides)) setSlides(v.slides as Slide[]);
+        if (typeof v.loginModal === "boolean") setLoginModal(v.loginModal);
+        if (typeof v.maintenance === "boolean") setMaintenance(v.maintenance);
+      } catch {
+        /* kayıt yoksa/erişilemiyorsa varsayılan kalır */
+      }
+    })();
+  }, []);
+
+  const handleSave = async (): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          key: "site_home",
+          value: { slides, loginModal, maintenance, updatedAt: Date.now() },
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return false;
+      }
+      return true;
+    } catch {
+      toast.error("Kaydedilemedi — ağ hatası.");
+      return false;
+    }
+  };
+
   const pickFile = (id: string) => {
     setUploadId(id);
     fileRef.current?.click();
   };
 
-  const onFile = () => {
+  const onFile = async () => {
     const file = fileRef.current?.files?.[0];
     if (file && uploadId) {
-      toast.success(`“${file.name}” yüklendi (demo).`);
+      try {
+        const src = await readImageFile(file, 1200, "image/webp", 0.85);
+        setSlides((prev) => prev.map((s) => (s.id === uploadId ? { ...s, image: src } : s)));
+        toast.success(`“${file.name}” yüklendi — kaydetmek için “Değiştir”e basın.`);
+      } catch (ex) {
+        toast.error(ex instanceof Error ? ex.message : "Görsel yüklenemedi.");
+      }
     }
     setUploadId(null);
     if (fileRef.current) fileRef.current.value = "";
@@ -111,13 +160,19 @@ function HomeTab() {
               {slides.map((s) => (
                 <tr key={s.id} className="border-t border-line align-middle">
                   <td className="px-3 py-3">
-                    <button
-                      type="button"
-                      onClick={() => pickFile(s.id)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-line px-2.5 py-1.5 text-[12.5px] text-fg-muted transition-colors hover:border-primary hover:text-primary"
-                    >
-                      <Upload className="size-3.5" /> Dosya Seç
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => pickFile(s.id)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-line px-2.5 py-1.5 text-[12.5px] text-fg-muted transition-colors hover:border-primary hover:text-primary"
+                      >
+                        <Upload className="size-3.5" /> Dosya Seç
+                      </button>
+                      {s.image && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={s.image} alt="" className="h-8 w-14 rounded border border-line object-cover" />
+                      )}
+                    </div>
                   </td>
                   <td className="px-3 py-3">
                     <Badge tone={s.scope === "WEB" ? "info" : "warning"}>{s.scope}</Badge>
@@ -168,7 +223,7 @@ function HomeTab() {
           </button>
           <button
             type="button"
-            onClick={() => toast.success(`${slides.length} slayt değişikliği kaydedildi (demo).`)}
+            onClick={() => void handleSave()}
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[13px] font-medium text-fg-secondary transition-colors hover:bg-fill-1"
           >
             Değiştir
@@ -192,7 +247,7 @@ function HomeTab() {
         </SettingsCard>
       </div>
 
-      <SaveBar note="Kaydedilmemiş değişiklikler var." />
+      <SaveBar note="Kaydedilmemiş değişiklikler var." onSave={handleSave} />
     </div>
   );
 }
@@ -389,8 +444,9 @@ function FrontTab() {
   const toast = useToast();
   const [c, setC] = useState<FrontContent | null>(null);
 
+  // İçerik DB'den (settings.site_content) yüklenir; kayıt yoksa varsayılan.
   useEffect(() => {
-    setC(loadFrontContent());
+    void fetchFrontContent().then(setC);
   }, []);
 
   if (!c) {
@@ -403,10 +459,25 @@ function FrontTab() {
     );
   }
 
-  const handleSave = () => {
-    const ok = saveFrontContent({ ...c, updatedAt: Date.now() });
-    if (!ok) {
-      toast.error("Kayıt başarısız: depolama kotası dolu olabilir (görsel çok büyük).");
+  const handleSave = async (): Promise<boolean> => {
+    const next: FrontContent = { ...c, updatedAt: Date.now() };
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save", key: "site_content", value: next }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return false;
+      }
+      saveFrontContent(next); // yerel önbellek (çevrimdışı yedek)
+      setC(next);
+      return true;
+    } catch {
+      toast.error("Kaydedilemedi — ağ hatası.");
+      return false;
     }
   };
 
@@ -725,8 +796,9 @@ function InfoPagesTab() {
   const [c, setC] = useState<FrontContent | null>(null);
   const [openSlug, setOpenSlug] = useState<string | null>(null);
 
+  // İçerik DB'den (settings.site_content) yüklenir.
   useEffect(() => {
-    setC(loadFrontContent());
+    void fetchFrontContent().then(setC);
   }, []);
 
   if (!c) {
@@ -741,9 +813,26 @@ function InfoPagesTab() {
 
   const pages = c.infoPages ?? [];
 
-  const handleSave = () => {
-    const ok = saveFrontContent({ ...c, infoPages: pages, updatedAt: Date.now() });
-    if (!ok) toast.error("Kayıt başarısız: depolama kotası dolu olabilir (görsel çok büyük).");
+  const handleSave = async (): Promise<boolean> => {
+    const next: FrontContent = { ...c, infoPages: pages, updatedAt: Date.now() };
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save", key: "site_content", value: next }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return false;
+      }
+      saveFrontContent(next);
+      setC(next);
+      return true;
+    } catch {
+      toast.error("Kaydedilemedi — ağ hatası.");
+      return false;
+    }
   };
 
   const updatePage = (slug: string, p: Partial<FrontInfoPage>) =>
@@ -866,7 +955,6 @@ export function SiteContentView() {
           <p className="rounded-lg bg-sunken px-4 py-6 text-center text-[13px] text-fg-muted">
             Bu sekme için içerik girişi hazırlanıyor.
           </p>
-          <SaveBar note="Kaydedilmemiş değişiklikler var." />
         </SettingsCard>
       )}
     </div>

@@ -14,6 +14,7 @@ export const SETTING_KEYS = [
   "telegram",
   "mobile_app",
   "site_home",
+  "site_content",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];

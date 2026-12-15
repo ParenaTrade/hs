@@ -25,7 +25,27 @@ interface Body {
 
 const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
-const VALID_KEYS: SettingKey[] = ["smtp", "sms", "verification", "telegram", "mobile_app", "site_home"];
+const VALID_KEYS: SettingKey[] = [
+  "smtp",
+  "sms",
+  "verification",
+  "telegram",
+  "mobile_app",
+  "site_home",
+  "site_content",
+];
+
+/** GET /api/admin/settings?key=site_home — tek anahtarı okur (operatör oturumu şart). */
+export async function GET(req: Request) {
+  const session = await getSession();
+  if (!session) return err("Oturum bulunamadı.", 401);
+
+  const key = new URL(req.url).searchParams.get("key") as SettingKey | null;
+  if (!key || !VALID_KEYS.includes(key)) return err("Geçersiz ayar anahtarı.");
+
+  const value = await getSetting<unknown>(key);
+  return NextResponse.json({ key, value });
+}
 
 /** SMTP sunucusuna bağlantı kurup banner'ı okur (gerçek erişilebilirlik testi). */
 function probeSmtp(host: string, port: number, timeoutMs = 6000): Promise<{ ok: boolean; banner?: string; error?: string }> {

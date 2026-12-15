@@ -24,6 +24,8 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/login") ||
     pathname.startsWith("/api/auth") ||
     pathname.startsWith("/api/diag") ||
+    // Oyuncu ön yüzü içeriği (/front) — herkese açık
+    pathname.startsWith("/api/front") ||
     // Oyuncu (üye) uçları — kayıt, giriş, SMS doğrulama
     pathname.startsWith("/api/member") ||
     pathname.startsWith("/_next") ||
