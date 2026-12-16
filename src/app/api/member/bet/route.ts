@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { getCurrentMember } from "@/lib/member-auth";
+import { checkSelection, loadOddMap } from "@/lib/bet-odds";
 
 /**
  * POST /api/member/bet — kupon bahsi (spor).
@@ -45,13 +46,26 @@ export async function POST(req: Request) {
   if (selections.length < 1 || selections.length > 50) return err("1–50 seçim arasına bahis yapabilirsiniz.");
 
   const picks: { match: string; pick: string; odd: number }[] = [];
+  // Sunucu tarafı oran doğrulama — istemci oranı asla ödeme hesabına girmez.
+  const oddMap = await loadOddMap();
   for (const s of selections) {
     const match = String(s.match ?? "").trim();
     const pick = String(s.pick ?? "").trim();
-    const odd = parseOdd(s.odd ?? "");
+    const clientOdd = parseOdd(s.odd ?? "");
     if (!match || !pick) return err("Geçersiz seçim.");
-    if (!Number.isFinite(odd) || odd < 1.01) return err("Geçersiz oran.");
-    picks.push({ match, pick, odd });
+    if (!Number.isFinite(clientOdd) || clientOdd < 1.01) return err("Geçersiz oran.");
+
+    const check = checkSelection(oddMap, match, pick, clientOdd);
+    if (!check.ok) {
+      if (check.reason === "unknown") {
+        return err(`“${match}” için geçerli bir maç bulunamadı — kuponu yenileyin.`, 409);
+      }
+      if (check.reason === "market") {
+        return err(`“${match}” için “${pick}” piyasası açık değil — kuponu yenileyin.`, 409);
+      }
+      return err(`“${match}” oranı güncellendi — kuponu yenileyin.`, 409);
+    }
+    picks.push({ match, pick, odd: check.serverOdd });
   }
 
   // Kombine oran: seçimlerin çarpımı

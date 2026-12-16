@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connect } from "net";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { saveSetting, getSetting, type SettingKey } from "@/lib/data/settings";
 
 /**
@@ -39,6 +39,8 @@ const VALID_KEYS: SettingKey[] = [
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return err("Oturum bulunamadı.", 401);
+  // Site/SMTP ayarları: yalnızca Süper Admin
+  if (!hasRole(session, ["admin"])) return err("Bu işlem için yetkiniz yok.", 403);
 
   const key = new URL(req.url).searchParams.get("key") as SettingKey | null;
   if (!key || !VALID_KEYS.includes(key)) return err("Geçersiz ayar anahtarı.");
@@ -73,6 +75,8 @@ function probeSmtp(host: string, port: number, timeoutMs = 6000): Promise<{ ok: 
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return err("Oturum bulunamadı.", 401);
+  // Site/SMTP ayarları: yalnızca Süper Admin
+  if (!hasRole(session, ["admin"])) return err("Bu işlem için yetkiniz yok.", 403);
 
   let body: Body;
   try {

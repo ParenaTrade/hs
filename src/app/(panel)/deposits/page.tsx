@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Yatırımlar" };
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const DESCRIPTION =
-  'USDT (TRON) yatırımları otomatik onaylanır. TRY banka yatırımları oyuncunun "Ödeme Yaptım" bildirimi sonrası burada onay bekler.';
+  "Tüm yatırım talepleri burada incelemeye alınır: onaylanan tutar üyenin bakiyesine eklenir, reddedilen talep bakiyeye işlenmez. Çekim talepleri KYC doğrulanmış üyelerden kabul edilir."; 
 
 export default function DepositsPage({ searchParams }: { searchParams: SearchParams }) {
   return (

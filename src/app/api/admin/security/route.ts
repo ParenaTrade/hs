@@ -1,7 +1,8 @@
-import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase";
+import { base32Encode, verifyTotp } from "@/lib/totp";
 
 /**
  * POST /api/admin/security — Güvenlik (2FA) sayfası işlemlerinin backend'i.
@@ -17,68 +18,6 @@ interface Body {
 }
 
 const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
-
-/* ── TOTP (RFC6238, SHA1,30 sn) ────────────────────────────────── */
-const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-function base32Encode(buf: Buffer): string {
-  let bits = 0;
-  let value = 0;
-  let out = "";
-  for (const byte of buf) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out += B32_ALPHABET[(value >>> bits) & 31];
-      value &= (1 << bits) - 1;
-    }
-  }
-  if (bits > 0) out += B32_ALPHABET[(value << (5 - bits)) & 31];
-  return out;
-}
-
-function base32Decode(input: string): Buffer {
-  const clean = input.replace(/=+$/, "").replace(/\s/g, "").toUpperCase();
-  let bits = 0;
-  let value = 0;
-  const out: number[] = [];
-  for (const ch of clean) {
-    const idx = B32_ALPHABET.indexOf(ch);
-    if (idx === -1) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push((value >>> bits) & 0xff);
-    }
-  }
-  return Buffer.from(out);
-}
-
-function totpNow(secret: string, counter: number): string {
-  const buf = Buffer.alloc(8);
-  buf.writeBigUInt64BE(BigInt(counter));
-  const hmac = createHmac("sha1", base32Decode(secret)).update(buf).digest();
-  const offset = (hmac[hmac.length - 1] as number) & 0x0f;
-  const bin =
-    (((hmac[offset] as number) & 0x7f) << 24) |
-    (((hmac[offset + 1] as number) & 0xff) << 16) |
-    (((hmac[offset + 2] as number) & 0xff) << 8) |
-    ((hmac[offset + 3] as number) & 0xff);
-  return String(bin % 1_000_000).padStart(6, "0");
-}
-
-function verifyTotp(secret: string, code: string): boolean {
-  const counter = Math.floor(Date.now() / 30_000);
-  for (let w = -1; w <= 1; w++) {
-    const expected = totpNow(secret, counter + w);
-    const a = Buffer.from(code);
-    const b = Buffer.from(expected);
-    if (a.length === b.length && timingSafeEqual(a, b)) return true;
-  }
-  return false;
-}
 
 export async function POST(req: Request) {
   const session = await getSession();

@@ -471,8 +471,8 @@ function DepositTab({ notify }: { notify: (m: string) => void }) {
         {busy && <Loader2 className="size-4 animate-spin" />} Yatırım Yap
       </button>
       <p className="text-[12px] text-[#7e97bd]">
-        Yatırım onayı genellikle birkaç dakika içinde tamamlanır. Bonus kodunuz varsa Bonus
-        sekmesinden tanımlayın.
+        Yatırım talebiniz incelemeye alınır; onaylanan tutar bakiyenize eklenir. Bonus
+        kodunuz varsa Bonus sekmesinden tanımlayın.
       </p>
     </form>
   );

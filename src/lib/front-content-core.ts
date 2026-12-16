@@ -246,7 +246,7 @@ export function defaultFrontContent(): FrontContent {
     iconCards: [
       { id: "ic1", label: "Sanal Süper Lig", icon: "rocket" },
       { id: "ic2", label: "Özel Oran", icon: "zap" },
-      { id: "ic3", label: "Herakles.İO", icon: "gamepad" },
+      { id: "ic3", label: "Herakles.io", icon: "gamepad" },
       { id: "ic4", label: "Herakles Manager", icon: "star" },
       { id: "ic5", label: "Sponsorluk", icon: "crown" },
       { id: "ic6", label: "Dikkat!", icon: "alert" },

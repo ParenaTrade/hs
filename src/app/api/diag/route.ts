@@ -20,6 +20,13 @@ function keyRole(key: string | undefined): string {
 }
 
 export async function GET() {
+  // Üretimde tanı uç noktası yalnızca operatör oturumuyla okunur
+  // (ortam bilgisi sızdırmayı önler); geliştirmede açıktır.
+  if (process.env.NODE_ENV === "production") {
+    const { getSession } = await import("@/lib/auth");
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Oturum bulunamadı." }, { status: 401 });
+  }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 

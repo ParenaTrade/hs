@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase";
 
 /**
@@ -17,6 +17,8 @@ const err = (error: string, status = 400) => NextResponse.json({ error }, { stat
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return err("Oturum bulunamadı.", 401);
+  // Sağlayıcı/paralı altyapı: yalnızca Süper Admin
+  if (!hasRole(session, ["admin"])) return err("Bu işlem için yetkiniz yok.", 403);
 
   let body: Body;
   try {
@@ -53,12 +55,12 @@ export async function POST(req: Request) {
     team: session.team ?? "Admin",
     operator: session.username,
     action: "provider.sync",
-    summary: `${session.username} ${provider.name} sağlayıcısını senkronize etti (${count ?? 0} oyun)`,
+    summary: `${session.username} ${provider.name} yerel katalogsayımını güncelledi (${count ?? 0} oyun, gerçek sağlayıcı API'si bağlı değil)`,
     target: body.providerId,
   });
 
   return NextResponse.json({
     ok: true,
-    message: `${provider.name} senkronize edildi — ${count ?? 0} oyun güncellendi.`,
+    message: `${provider.name} yerel katalogsayımı güncellendi — ${count ?? 0} oyun. (Gerçek sağlayıcı API'si bağlı değil.)`,
   });
 }

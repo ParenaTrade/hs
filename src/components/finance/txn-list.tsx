@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowDownToLine, ArrowUpFromLine, Eye } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, NumberInput, SelectInput } from "@/components/ui/filter-bar";
@@ -56,21 +57,44 @@ export function TxnList({
 }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
   const icon = type === "deposit" ? ArrowDownToLine : ArrowUpFromLine;
 
   const [detail, setDetail] = useState<Row | null>(null);
   const [overrides, setOverrides] = useState<Record<string, TxnStatus>>({});
+  const [busy, setBusy] = useState(false);
 
-  /** Detay penceresindeki onay/reddet — satır durumunu lokal olarak günceller. */
-  const decide = (status: TxnStatus) => {
-    if (!detail) return;
-    setOverrides((prev) => ({ ...prev, [detail.id]: status }));
-    toast.success(
-      status === "approved"
-        ? `@${detail.username} ${type === "deposit" ? "yatırımı" : "çekimi"} onaylandı.`
-        : `@${detail.username} ${type === "deposit" ? "yatırımı" : "çekimi"} reddedildi.`,
-    );
-    setDetail(null);
+  /** Detay penceresindeki onay/red — gerçekten API'ye gider, sonra sayfa yenilenir. */
+  const decide = async (status: TxnStatus) => {
+    if (!detail || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: status === "approved" ? "approve" : "reject",
+          txnId: detail.id,
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "İşlem başarısız.");
+        return;
+      }
+      setOverrides((prev) => ({ ...prev, [detail.id]: status }));
+      toast.success(out.message ?? "Talep karara bağlandı.");
+      setDetail(null);
+      router.refresh();
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   /** Sayfa sonuçlarına lokal kararları uygula. */
@@ -265,15 +289,17 @@ export function TxnList({
               <>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => decide("rejected")}
-                  className="h-10 rounded-lg border border-danger px-4 text-sm font-semibold text-danger transition-colors hover:bg-danger-soft"
+                  className="h-10 rounded-lg border border-danger px-4 text-sm font-semibold text-danger transition-colors hover:bg-danger-soft disabled:opacity-60"
                 >
                   Reddet
                 </button>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => decide("approved")}
-                  className="h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
+                  className="h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-60"
                 >
                   Onayla
                 </button>
@@ -318,7 +344,14 @@ export function TxnList({
                   "—"
                 ),
               ],
-              ["Karar veren", detail.decided_by ?? "—"],
+              [
+                "Karar veren",
+                String(
+                  (detail.meta?.decided_by_name as string | undefined) ??
+                    detail.decided_by ??
+                    "—",
+                ),
+              ],
               [
                 "Karar tarihi",
                 detail.decided_at ? formatDateTime(detail.decided_at) : "—",

@@ -44,18 +44,8 @@ export async function POST(req: Request) {
     if (amount < 50) return err("Minimum yatırım tutarı ₺50'dir.");
     if (amount > 1_000_000) return err("Tek seferlik maksimum yatırım ₺1.000.000'dir.");
 
-    const { data: updated, error } = await db
-      .from("members")
-      .update({ balance: Number(member.balance) + amount })
-      .eq("id", member.id)
-      .select("balance")
-      .single();
-
-    if (error) {
-      console.error("[txn] deposit update:", error);
-      return err("Yatırım işlenemedi, tekrar deneyin.", 500);
-    }
-
+    // Yatırım talebi onaya gider: bakiye YATIRIM ONAYINDA eklenir
+    // (paneldeki Yatırımlar sayfasında Onayla/Reddet ile karara bağlanır).
     const { error: txnErr } = await db.from("transactions").insert({
       member_id: member.id,
       type: "deposit",
@@ -63,14 +53,17 @@ export async function POST(req: Request) {
       try_amount: amount,
       provider: body.method ?? "manual",
       meta: { method: body.method ?? "manual" },
-      status: "completed",
+      status: "pending",
     });
-    if (txnErr) console.error("[txn] deposit insert:", txnErr);
+    if (txnErr) {
+      console.error("[txn] deposit insert:", txnErr);
+      return err("Yatırım talebi oluşturulamadı, tekrar deneyin.", 500);
+    }
 
     return NextResponse.json({
       ok: true,
-      message: `${amount.toLocaleString("tr-TR")} ₺ yatırımınız bakiyenize eklendi.`,
-      balance: Number(updated?.balance ?? member.balance),
+      message: `${amount.toLocaleString("tr-TR")} ₺ yatırım talebiniz alındı — incelemeye gönderildi. Onaylanan tutar bakiyenize eklenecek.`,
+      balance: Number(member.balance),
     });
   }
 

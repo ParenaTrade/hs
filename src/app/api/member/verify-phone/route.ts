@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { generateSmsCode, normalizePhone, setMemberSession } from "@/lib/member-auth";
+import { rateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/member/verify-phone — 3. adım: SMS doğrulama kodunu kontrol eder,
  * üyeyi `phone_verified=true` yapar ve oturum açar.
  * Body: { phone, code, memberId? }
  *
- * Aynı uç nokta `action: "resend"` ile kodu yeniden üretir (5 dakika sayaç).
+ * Aynı uç nokta `action: "resend"` ile kodu yeniden üretir.
+ * Korumalar: yeniden gönderimde 60 sn ara + 10/10 dk sınır,
+ * doğrulamada 15 deneme / 15 dk sınır (kod kaba kuvveti).
  */
 
 interface Body {
@@ -45,6 +48,25 @@ export async function POST(req: Request) {
 
   /* ── Yeniden gönder ───────────────────────────────────────────── */
   if (body.action === "resend") {
+    // Aralık + toplam sınır (SMS bombing koruması)
+    if (!rateLimit(`sms-resend:${phone}`, 10, 10 * 60 * 1000)) {
+      return err("Çok fazla kod istendi. 10 dakika sonra tekrar deneyin.", 429);
+    }
+    const { data: latest } = await db
+      .from("verification_codes")
+      .select("created_at")
+      .eq("contact", phone)
+      .eq("purpose", "phone_verify")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latest) {
+      const waitMs = 60_000 - (Date.now() - new Date(latest.created_at).getTime());
+      if (waitMs > 0) {
+        return err(`Yeni kod için ${Math.ceil(waitMs / 1000)} saniye bekleyin.`, 429);
+      }
+    }
+
     const code = generateSmsCode();
     const { error } = await db.from("verification_codes").insert({
       member_id: member.id,
@@ -59,6 +81,11 @@ export async function POST(req: Request) {
   }
 
   /* ── Kodu doğrula ─────────────────────────────────────────────── */
+  // Kaba kuvvet sınırı: telefon başına 15 deneme / 15 dakika
+  if (!rateLimit(`sms-verify:${phone}`, 15, 15 * 60 * 1000)) {
+    return err("Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.", 429);
+  }
+
   const code = (body.code ?? "").replace(/\D/g, "");
   if (code.length !== 6) return err("6 haneli doğrulama kodunu girin.");
 

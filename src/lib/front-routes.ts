@@ -34,6 +34,7 @@ export const LABEL_ROUTES: Record<string, string> = {
   Tapking: "/front/tapking",
   "Herakles.İO": "/front/io",
   "Herakles.IO": "/front/io",
+  "Herakles.io": "/front/io",
   "Herakles Manager": "/front/manager",
   Manager: "/front/manager",
 

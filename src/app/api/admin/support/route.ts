@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase";
 
 /**
@@ -21,6 +21,8 @@ const err = (error: string, status = 400) => NextResponse.json({ error }, { stat
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return err("Oturum bulunamadı.", 401);
+  // Destek talepleri: yalnızca Süper Admin / Canlı Destek
+  if (!hasRole(session, ["admin", "support"])) return err("Bu işlem için yetkiniz yok.", 403);
 
   let body: Body;
   try {

@@ -479,7 +479,7 @@ function VirtualBlock() {
           <p className="mt-1 text-[13px] text-[#9db4d4]">{g.desc}</p>
           <button
             type="button"
-            onClick={() => allow(() => notify(`${g.name} müsabakası başlatıldı.`))}
+            onClick={() => allow(() => notify(`${g.name} — sanal müsabaka yayını hazırlanıyor…`))}
             className="mt-4 h-9 w-full rounded-lg bg-[#33e0f2] text-[13px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
           >
             Şimdi Oyna
@@ -557,7 +557,7 @@ function CasinoBlock({ section }: { section: FrontSection }) {
                 <button
                   type="button"
                   onClick={() =>
-                    allow(() => notify(`${g.name} yükleniyor…`))
+                    allow(() => notify(`${g.name} oyunu hazırlanıyor — sağlayıcı entegrasyonu yakında…`))
                   }
                   className="mt-2 h-8 w-full rounded-lg bg-[#33e0f2] text-[12.5px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
                 >
@@ -684,7 +684,7 @@ function MinigamesBlock() {
             <div className="mt-1 text-[12px] leading-snug text-[#7e97bd]">{g.desc}</div>
             <button
               type="button"
-              onClick={() => allow(() => notify(`${g.name} başlatılıyor…`))}
+              onClick={() => allow(() => notify(`${g.name} oyunu hazırlanıyor…`))}
               className="mt-3 h-8 w-full rounded-lg bg-[#33e0f2] text-[12.5px] font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
             >
               Oyna

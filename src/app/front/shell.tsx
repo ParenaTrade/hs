@@ -72,15 +72,8 @@ const EXTRA_NAV = [
   { label: "Tombala", icon: Zap, href: "/front/tombala" },
 ];
 
-/** Başlık altındaki hızlı ikon satırı */
-const ICON_ROW = [
-  { label: "Sanal Süper Lig", icon: Rocket, href: "/front/prelive" },
-  { label: "Özel Oran", icon: Zap, href: "/front/prelive" },
-  { label: "Herakles.io", icon: Gamepad2, href: "/front/io" },
-  { label: "Herakles Manager", icon: Star, href: "/front/manager" },
-  { label: "Sponsorluk", icon: Crown, href: "/front/sponsor" },
-  { label: "Dikkat", icon: Bell, href: "https://t.me/heraklesbetadres" },
-];
+// Başlık altındaki hızlı ikon satırı artık Site İçeriği'ndeki iconCards
+// dizisinden gelir (admin düzenleyebilir); rota eşlemesi routeForLabel ile.
 
 /* ── Ortam (bildirim + yönlendirme + kupon) ────────────────────────── */
 
@@ -130,6 +123,18 @@ export function FrontShell({ children }: { children: ReactNode }) {
   const [slip, setSlip] = useState<SlipItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+
+  // 18+ yaş kapısı — ilk ziyarette gösterilir, onay localStorage'da saklanır.
+  const [ageGate, setAgeGate] = useState<"check" | "show" | "ok">("check");
+  const [ageDenied, setAgeDenied] = useState(false);
+
+  useEffect(() => {
+    try {
+      setAgeGate(window.localStorage.getItem("hb_age_ok") === "1" ? "ok" : "show");
+    } catch {
+      setAgeGate("show");
+    }
+  }, []);
 
   // Arama katmanı — Escape ile kapanır.
   useEffect(() => {
@@ -204,6 +209,72 @@ export function FrontShell({ children }: { children: ReactNode }) {
           })),
         ].slice(0, 8);
 
+  // 18+ yaş doğrulaması — onaylanana kadar /front içeriği açılmaz.
+  if (ageGate === "show" || ageDenied) {
+    return (
+      <div
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-[#061224]/97 px-5"
+        style={{ fontFamily: "var(--font-pf)" }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Yaş doğrulaması"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-[#1c3a5e] bg-[#0a1a30] p-7 text-center shadow-2xl">
+          <span className="mx-auto flex size-16 items-center justify-center rounded-full border-2 border-[#e8b84b] text-2xl font-black text-[#e8b84b]">
+            18+
+          </span>
+          <h1 className="mt-5 text-xl font-black sm:text-2xl">Yaş Doğrulaması</h1>
+          {ageDenied ? (
+            <>
+              <p className="mt-3 text-sm leading-relaxed text-[#f04a55]">
+                Erişim kısıtlandırıldı. 18 yaşından küçüklerin platformu kullanması
+                yasaktır.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAgeDenied(false)}
+                className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg border border-[#1c3a5e] text-sm font-bold text-[#9db4d4] transition-colors hover:border-[#33e0f2] hover:text-white"
+              >
+                Geri dön
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mt-3 text-sm leading-relaxed text-[#9db4d4]">
+                Heraklesbet&apos;e erişmek ve oyunlara katılmak için 18 yaşından büyük
+                olmanız gerekir. Sorumlu oyun çerçevesinde 18 yaş altı katılım yasaktır.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.localStorage.setItem("hb_age_ok", "1");
+                  } catch {
+                    /* depo yoksa yoksay */
+                  }
+                  setAgeGate("ok");
+                }}
+                className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#33e0f2] text-sm font-black text-[#061224] transition-colors hover:bg-[#5feaf8]"
+              >
+                Giriş — 18 yaşından büyüğüm
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgeDenied(true)}
+                className="mt-3 inline-flex h-10 w-full items-center justify-center rounded-lg text-[13px] font-semibold text-[#7e97bd] transition-colors hover:text-white"
+              >
+                18 yaşından küçüğüm
+              </button>
+              <p className="mt-4 text-[11.5px] leading-relaxed text-[#5f7ba3]">
+                Lisans: Curaçao eGaming 8048/JAZ2026-001 · Kumar bağımlılık yapabilir.
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // Bakım modu (Site İçeriği > Anasayfa) — tüm /front sayfaları bakım ekranına döner.
   if (home.maintenance) {
     return (
@@ -263,15 +334,15 @@ export function FrontShell({ children }: { children: ReactNode }) {
 
         {/* 2 · Üst bar */}
         <div className="border-b border-[#1c3a5e] bg-[#0c2040]">
-          <div className="mx-auto flex h-9 max-w-[1240px] items-center gap-4 px-3 text-[12.5px] text-[#9db4d4]">
+          <div className="mx-auto flex h-9 max-w-[1240px] items-center gap-2 px-3 text-[12.5px] text-[#9db4d4] sm:gap-4">
             <button
               type="button"
               onClick={() => notify("Dil seçimi: Türkçe (TR)")}
-              className="flex items-center gap-1.5 hover:text-white"
+              className="flex shrink-0 items-center gap-1.5 hover:text-white"
             >
               <Flag className="size-3.5" /> 🇹🇷 TR <ChevronDown className="size-3" />
             </button>
-            <nav className="hidden items-center gap-4 md:flex">
+            <nav className="hidden items-center gap-4 lg:flex">
               {content.topLinks.map((l) => {
                 const route = l.route || routeForLabel(l.label);
                 return route ? (
@@ -295,14 +366,14 @@ export function FrontShell({ children }: { children: ReactNode }) {
                 type="button"
                 aria-label="TV"
                 onClick={() => notify("Canlı yayın yakında açılıyor…")}
-                className="rounded p-1.5 hover:bg-white/10 hover:text-white"
+                className="hidden rounded p-1.5 hover:bg-white/10 hover:text-white sm:block"
               >
                 <Tv className="size-4" />
               </button>
               <Link
                 href="/front/promotions"
                 aria-label="Promosyonlar"
-                className="rounded p-1.5 hover:bg-white/10 hover:text-white"
+                className="hidden rounded p-1.5 hover:bg-white/10 hover:text-white sm:block"
               >
                 <Gift className="size-4" />
               </Link>
@@ -310,7 +381,7 @@ export function FrontShell({ children }: { children: ReactNode }) {
                 type="button"
                 aria-label="Ara"
                 onClick={() => setSearchOpen(true)}
-                className="rounded p-1.5 hover:bg-white/10 hover:text-white"
+                className="shrink-0 rounded p-1.5 hover:bg-white/10 hover:text-white"
               >
                 <Search className="size-4" />
               </button>
@@ -319,14 +390,14 @@ export function FrontShell({ children }: { children: ReactNode }) {
                   <button
                     type="button"
                     onClick={() => goLogin()}
-                    className="ml-1 h-7 rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3.5 font-medium text-white transition-colors hover:bg-[#1d4273]"
+                    className="ml-1 h-7 shrink-0 rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3.5 font-medium text-white transition-colors hover:bg-[#1d4273]"
                   >
                     Giriş Yap
                   </button>
                   <button
                     type="button"
                     onClick={() => goLogin("register")}
-                    className="h-7 rounded-[5px] bg-[#e8b84b] px-3.5 font-bold text-[#061224] transition-colors hover:bg-[#f2c966]"
+                    className="h-7 shrink-0 rounded-[5px] bg-[#e8b84b] px-3.5 font-bold text-[#061224] transition-colors hover:bg-[#f2c966]"
                   >
                     Kayıt Ol
                   </button>
@@ -338,17 +409,18 @@ export function FrontShell({ children }: { children: ReactNode }) {
                   <button
                     type="button"
                     onClick={() => go("/front/panel")}
-                    className="ml-1 flex h-7 items-center gap-1.5 rounded-[5px] border border-[#33e0f2]/40 bg-[#33e0f2]/10 px-3 text-[12.5px] font-bold text-[#33e0f2] transition-colors hover:bg-[#33e0f2]/20"
+                    className="ml-1 hidden h-7 shrink-0 items-center gap-1.5 rounded-[5px] border border-[#33e0f2]/40 bg-[#33e0f2]/10 px-3 text-[12.5px] font-bold text-[#33e0f2] transition-colors hover:bg-[#33e0f2]/20 md:flex"
                   >
-                    <User className="size-3.5" /> {member.username}
+                    <User className="size-3.5" />
+                    <span className="max-w-[120px] truncate">{member.username}</span>
                   </button>
-                  <span className="rounded-[5px] bg-[#e8b84b]/15 px-2.5 py-1 text-[12.5px] font-black text-[#e8b84b]">
+                  <span className="block shrink-0 whitespace-nowrap rounded-[5px] bg-[#e8b84b]/15 px-2.5 py-1 text-[12.5px] font-black text-[#e8b84b]">
                     ₺{member.balance.toLocaleString("tr-TR", { minimumFractionDigits: 2 })}
                   </span>
                   <button
                     type="button"
                     onClick={() => void logoutMember()}
-                    className="flex h-7 items-center gap-1.5 rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3 text-[12.5px] font-medium text-white transition-colors hover:border-[#f87171] hover:text-[#f87171]"
+                    className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-[#2c5486] bg-[#16345c] px-3 text-[12.5px] font-medium text-white transition-colors hover:border-[#f87171] hover:text-[#f87171]"
                   >
                     <LogOut className="size-3.5" /> Çıkış
                   </button>
@@ -481,24 +553,35 @@ export function FrontShell({ children }: { children: ReactNode }) {
           {/* Hızlı ikon satırı */}
           <div className="border-t border-[#1c3a5e]/70 bg-[#0a1a30]/60">
             <div className="mx-auto flex max-w-[1240px] items-center gap-1 overflow-x-auto px-3 py-1.5">
-              {ICON_ROW.map((it) => {
-                const external = /^https?:\/\//i.test(it.href);
+              {content.iconCards.map((c) => {
+                const Icon = ICON_MAP[c.icon] ?? Rocket;
+                const route = routeForLabel(c.label);
                 const cls =
                   "flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium text-[#9db4d4] transition-colors hover:bg-white/10 hover:text-white";
                 const inner = (
                   <>
-                    <it.icon className="size-3.5 text-[#e8b84b]" />
-                    {it.label}
+                    <Icon className="size-3.5 text-[#e8b84b]" />
+                    {c.label}
                   </>
                 );
-                return external ? (
-                  <a key={it.label} href={it.href} target="_blank" rel="noopener noreferrer" className={cls}>
+                if (route && /^https?:\/\//i.test(route)) {
+                  return (
+                    <a key={c.id} href={route} target="_blank" rel="noopener noreferrer" className={cls}>
+                      {inner}
+                    </a>
+                  );
+                }
+                if (route) {
+                  return (
+                    <Link key={c.id} href={route} className={cls}>
+                      {inner}
+                    </Link>
+                  );
+                }
+                return (
+                  <button key={c.id} type="button" onClick={() => notify(`${c.label} hazırlanıyor…`)} className={cls}>
                     {inner}
-                  </a>
-                ) : (
-                  <Link key={it.label} href={it.href} className={cls}>
-                    {inner}
-                  </Link>
+                  </button>
                 );
               })}
             </div>
@@ -759,8 +842,8 @@ export function FrontShell({ children }: { children: ReactNode }) {
             {(authed
               ? [
                   { icon: User, label: "Panelim", onClick: () => go("/front/panel") },
-                  { icon: Gamepad2, label: "Manager", onClick: () => go("/front/manager") },
-                  { icon: Gift, label: "Promosyonlar", onClick: () => go("/front/promotions") },
+                  { icon: Gamepad2, label: "Manager", mobileHidden: true, onClick: () => go("/front/manager") },
+                  { icon: Gift, label: "Promosyonlar", mobileHidden: true, onClick: () => go("/front/promotions") },
                   {
                     icon: Bell,
                     label: "Bildirimler",
@@ -778,15 +861,20 @@ export function FrontShell({ children }: { children: ReactNode }) {
                 ]
               : [
                   { icon: LogIn, label: "Giriş Yap", onClick: () => goLogin() },
-                  { icon: Gamepad2, label: "Manager", onClick: () => go("/front/manager") },
+                  { icon: Gamepad2, label: "Manager", mobileHidden: true, onClick: () => go("/front/manager") },
                   {
                     icon: UserPlus,
                     label: "Kayıt Ol !",
                     accent: true,
                     onClick: () => goLogin("register"),
                   },
-                  { icon: KeyRound, label: "Şifreni Sıfırla", onClick: () => goLogin("reset") },
-                  { icon: Gift, label: "Promosyonlar", onClick: () => go("/front/promotions") },
+                  {
+                    icon: KeyRound,
+                    label: "Şifreni Sıfırla",
+                    mobileHidden: true,
+                    onClick: () => goLogin("reset"),
+                  },
+                  { icon: Gift, label: "Promosyonlar", mobileHidden: true, onClick: () => go("/front/promotions") },
                   {
                     icon: Bell,
                     label: "Bildirimler",
@@ -819,6 +907,7 @@ function BottomBtn({
   accent,
   badge,
   dot,
+  mobileHidden,
   onClick,
 }: {
   icon: typeof LogIn;
@@ -826,15 +915,17 @@ function BottomBtn({
   accent?: boolean;
   badge?: number;
   dot?: boolean;
+  /** Mobilde gizle (üstü menüden erişilebilir) — alt bar taşmasın */
+  mobileHidden?: boolean;
   onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`relative flex h-full flex-col items-center justify-center gap-0.5 px-1.5 transition-colors ${
-        accent ? "text-[#e8b84b]" : "hover:text-white"
-      }`}
+      className={`relative h-full flex-col items-center justify-center gap-0.5 px-1.5 transition-colors ${
+        mobileHidden ? "hidden sm:flex" : "flex"
+      } ${accent ? "text-[#e8b84b]" : "hover:text-white"}`}
     >
       <Icon className="size-4.5" />
       <span className="whitespace-nowrap">{label}</span>

@@ -13,7 +13,6 @@ import {
   Crown,
   Download,
   Gamepad2,
-  Rocket,
   Smartphone,
   X,
 } from "lucide-react";
@@ -166,29 +165,7 @@ function FrontHome() {
 
   return (
     <>
-      {/* 1 · Hızlı ikon satırı */}
-      <section className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-        {content.iconCards.map((c) => {
-          const Icon = ICON_MAP[c.icon] ?? Rocket;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => openLabel(c.label)}
-              className="group flex flex-col items-center gap-1.5"
-            >
-              <span className="flex size-14 items-center justify-center rounded-full border border-[#1c3a5e] bg-[#0f2748] transition-all group-hover:border-[#33e0f2] group-hover:shadow-[0_0_16px_#33e0f255]">
-                <Icon className="size-6 text-[#33e0f2]" />
-              </span>
-              <span className="border-b-2 border-[#e8b84b] pb-0.5 text-center text-[12px] font-bold leading-tight">
-                {c.label}
-              </span>
-            </button>
-          );
-        })}
-      </section>
-
-      {/* 2 · Ana slider — superadmin Site İçeriği'nden yönetilir */}
+      {/* 1 · Ana slider — superadmin Site İçeriği'nden yönetilir */}
       {slides.length > 0 && (
         <section className="relative overflow-hidden rounded-xl border border-[#1c3a5e]">
           <div className="flex transition-transform duration-500" style={{ transform: `translateX(-${slide * 100}%)` }}>

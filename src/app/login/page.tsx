@@ -24,6 +24,12 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    // Güvenli sonraki rota (proxy'nin ?next= dönüşü dahil)
+    const rawNext = new URLSearchParams(window.location.search).get("next");
+    const next =
+      rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/login")
+        ? rawNext
+        : "/";
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
@@ -37,10 +43,10 @@ export default function LoginPage() {
       }
       if (data?.twoFactor) {
         // 2FA adımı — kod ekranına yönlendir
-        router.push("/login/2fa");
+        router.push(`/login/2fa?next=${encodeURIComponent(next)}`);
         return;
       }
-      router.push("/");
+      router.push(next);
       router.refresh();
     } catch {
       setError("Bağlantı hatası. Tekrar deneyin.");

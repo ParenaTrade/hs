@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Trophy, Filter } from "lucide-react";
 import { ExportActions } from "@/components/ui/export-actions";
 import { PageHeader } from "@/components/ui/page-header";
@@ -8,6 +10,7 @@ import { Segment } from "@/components/ui/segment";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Stat } from "@/components/ui/card";
+import { useToast } from "@/components/ui/toast";
 import { useFilters } from "@/hooks/use-filters";
 import { formatDateTime, formatTRY } from "@/lib/format";
 import type { SportBetQuery, SportBetResult, SportBet } from "@/lib/data/sports";
@@ -36,6 +39,39 @@ const LEAGUE_OPTIONS = [
 
 export function SportsBetsView({ query, result }: { query: SportBetQuery; result: SportBetResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
+  const toast = useToast();
+  const router = useRouter();
+
+  /** Sonuçlandırılan kuponların yerel durumu (yenilemeye kadar). */
+  const [done, setDone] = useState<Record<string, SportBet["status"]>>({});
+
+  /** Kuponu sonuçlandır — kazandı/kaybetti/iptal (iade). */
+  const settle = async (row: SportBet, res: "won" | "lost" | "cancelled") => {
+    try {
+      const r = await fetch("/api/admin/sports-bets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "settle", betId: row.id, result: res }),
+      });
+      const out = (await r.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!r.ok || out.error) {
+        toast.error(out.error ?? "Sonuçlandırma başarısız.");
+        return;
+      }
+      setDone((p) => ({
+        ...p,
+        [row.id]: res === "won" ? "Kazandı" : res === "lost" ? "Kaybetti" : "İptal",
+      }));
+      toast.success(out.message ?? "Kupon sonuçlandırıldı.");
+      router.refresh();
+    } catch {
+      toast.error("İşlem sırasında hata oluştu.");
+    }
+  };
 
   const columns: Column<SportBet>[] = [
     {
@@ -82,7 +118,10 @@ export function SportsBetsView({ query, result }: { query: SportBetQuery; result
     {
       key: "status",
       header: "Durum",
-      render: (r) => <Badge tone={TONES[r.status]}>{r.status}</Badge>,
+      render: (r) => {
+        const st = done[r.id] ?? r.status;
+        return <Badge tone={TONES[st]}>{st}</Badge>;
+      },
     },
     {
       key: "settle_at",
@@ -93,6 +132,42 @@ export function SportsBetsView({ query, result }: { query: SportBetQuery; result
         ) : (
           <span className="text-fg-faint">—</span>
         ),
+    },
+    {
+      key: "actions",
+      header: "İşlem",
+      render: (r) => {
+        const st = done[r.id] ?? r.status;
+        if (st !== "Beklemede") return <span className="text-fg-faint">—</span>;
+        return (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => settle(r, "won")}
+              className="rounded-md bg-success/15 px-2 py-1 text-[11.5px] font-bold text-success transition-colors hover:bg-success/25"
+              title="Kazandı — ödemesi üye bakiyesine eklenir"
+            >
+              Kazandı
+            </button>
+            <button
+              type="button"
+              onClick={() => settle(r, "lost")}
+              className="rounded-md bg-danger/15 px-2 py-1 text-[11.5px] font-bold text-danger transition-colors hover:bg-danger/25"
+              title="Kaybetti — bakiye hareketi yok"
+            >
+              Kaybetti
+            </button>
+            <button
+              type="button"
+              onClick={() => settle(r, "cancelled")}
+              className="rounded-md bg-surface-2 px-2 py-1 text-[11.5px] font-bold text-fg-secondary transition-colors hover:bg-line"
+              title="İptal — bahis iadesi üye bakiyesine eklenir"
+            >
+              İptal
+            </button>
+          </div>
+        );
+      },
     },
   ];
 

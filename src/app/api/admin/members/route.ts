@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase";
 import { getSetting } from "@/lib/data/settings";
 import { sendMail, type SmtpConfig } from "@/lib/mail";
@@ -74,6 +74,20 @@ export async function POST(req: Request) {
   } catch {
     return err("Geçersiz istek.");
   }
+
+  // Aşama bazlı rol kapısı: finansal ve geri alınamaz işlemler
+  const MEMBER_GATES: Record<string, string[]> = {
+    "adjust-balance": ["admin", "finance"],
+    bonus: ["admin", "finance"],
+    delete: ["admin"],
+    suspend: ["admin", "support"],
+    unverify: ["admin", "support"],
+    "reset-2fa": ["admin"],
+    "revoke-device": ["admin"],
+    "revoke-sessions": ["admin", "support"],
+  };
+  const gate = body.action ? MEMBER_GATES[body.action] : undefined;
+  if (gate && !hasRole(session, gate)) return err("Bu işlem için yetkiniz yok.", 403);
 
   const db = createServiceClient();
   if (!db) return err("Veritabanı yapılandırması yok.", 503);

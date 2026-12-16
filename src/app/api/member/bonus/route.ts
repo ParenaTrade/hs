@@ -14,6 +14,53 @@ interface Body {
 
 const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
+/**
+ * Eşzamanlı çift talep koruması: insert sonrası kazanan satır belirlenir.
+ * En eski granted_at kazanır (eşitlikte id); kaybeden kendi satırını siler
+ * → aynı kaynak için her zaman tek grant kalır (double-click / paralel istek).
+ */
+async function claimExclusive(
+  db: NonNullable<ReturnType<typeof createServiceClient>>,
+  member: string,
+  scope: {
+    source: string;
+    promotion_id?: string | null;
+    bonus_code_id?: string | null;
+    status?: string;
+  },
+  row: Record<string, unknown>,
+): Promise<{ state: "ok" | "duplicate" | "error"; message?: string }> {
+  const { data: inserted, error } = await db
+    .from("bonus_grants")
+    .insert(row)
+    .select("id, granted_at")
+    .single();
+  if (error || !inserted) {
+    console.error("[bonus] grant insert:", error);
+    return { state: "error", message: "Bonus tanımlanamadı, tekrar deneyin." };
+  }
+
+  let q = db
+    .from("bonus_grants")
+    .select("id, granted_at")
+    .eq("member_id", member)
+    .eq("source", scope.source)
+    .order("granted_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(50);
+  if (scope.status) q = q.eq("status", scope.status);
+  if (scope.bonus_code_id) q = q.eq("bonus_code_id", scope.bonus_code_id);
+  else if (scope.promotion_id) q = q.eq("promotion_id", scope.promotion_id);
+
+  const { data: rows } = await q;
+  const winner = rows?.[0];
+  if (winner && winner.id !== inserted.id) {
+    await db.from("bonus_grants").delete().eq("id", inserted.id);
+    return { state: "duplicate" };
+  }
+  return { state: "ok" };
+}
+
 export async function POST(req: Request) {
   const member = await getCurrentMember();
   if (!member) return err("Oturum bulunamadı.", 401);
@@ -42,17 +89,20 @@ export async function POST(req: Request) {
       return err("Deneme bonusunuzu zaten kullandınız.", 409);
     }
 
-    const { error } = await db.from("bonus_grants").insert({
-      member_id: member.id,
-      source: "trial",
-      granted_amount: 100,
-      balance: 100,
-      status: "active",
-    });
-    if (error) {
-      console.error("[bonus] trial insert:", error);
-      return err("Deneme bonusu tanımlanamadı, tekrar deneyin.", 500);
-    }
+    const claim = await claimExclusive(
+      db,
+      member.id,
+      { source: "trial" },
+      {
+        member_id: member.id,
+        source: "trial",
+        granted_amount: 100,
+        balance: 100,
+        status: "active",
+      },
+    );
+    if (claim.state === "duplicate") return err("Deneme bonusunuzu zaten kullandınız.", 409);
+    if (claim.state === "error") return err(claim.message ?? "Deneme bonusu tanımlanamadı.", 500);
     return NextResponse.json({ ok: true, message: "₺100 deneme bonusu hesabınıza tanımlandı." });
   }
 
@@ -111,19 +161,22 @@ export async function POST(req: Request) {
       return err("Bu bonus kodunu zaten kullandınız.", 409);
     }
 
-    const { error } = await db.from("bonus_grants").insert({
-      member_id: member.id,
-      promotion_id: promotionId,
-      bonus_code_id: bonusCodeId,
-      source: "promotion",
-      granted_amount: amount,
-      balance: amount,
-      status: "active",
-    });
-    if (error) {
-      console.error("[bonus] code insert:", error);
-      return err("Bonus tanımlanamadı, tekrar deneyin.", 500);
-    }
+    const claim = await claimExclusive(
+      db,
+      member.id,
+      { source: "promotion", promotion_id: promotionId, bonus_code_id: bonusCodeId },
+      {
+        member_id: member.id,
+        promotion_id: promotionId,
+        bonus_code_id: bonusCodeId,
+        source: "promotion",
+        granted_amount: amount,
+        balance: amount,
+        status: "active",
+      },
+    );
+    if (claim.state === "duplicate") return err("Bu bonus kodunu zaten kullandınız.", 409);
+    if (claim.state === "error") return err(claim.message ?? "Bonus tanımlanamadı.", 500);
     return NextResponse.json({ ok: true, message: `${title} bonusu hesabınıza tanımlandı.` });
   }
 
@@ -141,17 +194,20 @@ export async function POST(req: Request) {
       return err("Zaten aktif freespin paketiniz var.", 409);
     }
 
-    const { error } = await db.from("bonus_grants").insert({
-      member_id: member.id,
-      source: "code",
-      granted_amount: 0,
-      balance: 0,
-      status: "active",
-    });
-    if (error) {
-      console.error("[bonus] freespin insert:", error);
-      return err("Freespin tanımlanamadı, tekrar deneyin.", 500);
-    }
+    const claim = await claimExclusive(
+      db,
+      member.id,
+      { source: "code", status: "active" },
+      {
+        member_id: member.id,
+        source: "code",
+        granted_amount: 0,
+        balance: 0,
+        status: "active",
+      },
+    );
+    if (claim.state === "duplicate") return err("Zaten aktif freespin paketiniz var.", 409);
+    if (claim.state === "error") return err(claim.message ?? "Freespin tanımlanamadı.", 500);
     return NextResponse.json({ ok: true, message: "50 freespin hesabınıza eklendi." });
   }
 
