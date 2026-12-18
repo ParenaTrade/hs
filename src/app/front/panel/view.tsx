@@ -412,16 +412,47 @@ function Row({ k, v }: { k: string; v: string }) {
 
 /* ── Para yatır ───────────────────────────────────────────────────── */
 
+/** Yedek liste: /api/front/payments boş dönerse (tablo boş/hata) kullanılır. */
+const FALLBACK_METHODS = [
+  { value: "bank", label: "Banka Havalesi / EFT", min: 50, max: 100000 },
+  { value: "card", label: "Kredi Kartı", min: 100, max: 50000 },
+  { value: "crypto", label: "Kripto (USDT)", min: 200, max: 250000 },
+  { value: "wallet", label: "Dijital Cüzdan", min: 50, max: 50000 },
+];
+
 function DepositTab({ notify }: { notify: (m: string) => void }) {
   const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("bank");
+  const [method, setMethod] = useState(FALLBACK_METHODS[0].value);
+  const [methods, setMethods] = useState(FALLBACK_METHODS);
   const [busy, setBusy] = useState(false);
+
+  // Aktif ödeme yöntemlerini DB'den çek (Admin > Ödeme Yöntemleri).
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/front/payments")
+      .then((r) => r.json())
+      .then((d: { methods?: typeof FALLBACK_METHODS }) => {
+        if (!alive || !Array.isArray(d?.methods) || d.methods.length === 0) return;
+        setMethods(d.methods);
+        setMethod((prev) => (d.methods!.some((m) => m.value === prev) ? prev : d.methods![0].value));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const selected = methods.find((m) => m.value === method);
+  const minAmount = selected?.min ?? 50;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const value = Number(String(amount).replace(",", "."));
     if (!value || value <= 0) return notify("Geçerli bir tutar girin.");
-    if (value < 50) return notify("Minimum yatırım tutarı ₺50'dir.");
+    if (value < minAmount)
+      return notify(`Minimum yatırım tutarı bu yöntem için ${minAmount} ₺'dir.`);
+    if (selected?.max && value > selected.max)
+      return notify(`Bu yöntem için maksimum yatırım ${selected.max} ₺'dir.`);
     setBusy(true);
     try {
       const res = await fetch("/api/member/transaction", {
@@ -444,11 +475,17 @@ function DepositTab({ notify }: { notify: (m: string) => void }) {
       <div>
         <label className={labelCls} htmlFor="dp-method">Yöntem</label>
         <select id="dp-method" value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>
-          <option value="bank">Banka Havalesi / EFT</option>
-          <option value="card">Kredi Kartı</option>
-          <option value="crypto">Kripto (USDT)</option>
-          <option value="wallet">Dijital Cüzdan</option>
+          {methods.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
         </select>
+        {selected && (
+          <p className="mt-1.5 text-[11.5px] text-[#5f7ba3]">
+            Min {selected.min.toLocaleString("tr-TR")} ₺ · Max {selected.max.toLocaleString("tr-TR")} ₺
+          </p>
+        )}
       </div>
       <div>
         <label className={labelCls} htmlFor="dp-amount">Tutar (₺)</label>

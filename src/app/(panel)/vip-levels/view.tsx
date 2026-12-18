@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Crown, Plus } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -35,7 +36,8 @@ const VIP_FIELDS: FieldDef[] = [
 
 export function VipLevelsView({ rows }: { rows: VipLevel[] }) {
   const toast = useToast();
-  const [list, setList] = useState<VipLevel[]>(rows);
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<VipLevel | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -59,7 +61,7 @@ export function VipLevelsView({ rows }: { rows: VipLevel[] }) {
       setEditing(null);
       setForm({
         name: "",
-        level: String(list.length + 1),
+        level: String(rows.length + 1),
         min_points: "",
         cashback_pct: "",
         monthly_bonus: "0",
@@ -71,31 +73,49 @@ export function VipLevelsView({ rows }: { rows: VipLevel[] }) {
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(VIP_FIELDS, form);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
-
-    const next: VipLevel = {
-      id: editing?.id ?? `vip-local-${Date.now()}`,
-      level: Number(form.level),
-      name: form.name,
-      min_points: Number(form.min_points),
-      cashback_pct: Number(form.cashback_pct),
-      monthly_bonus: Number(form.monthly_bonus),
-      withdrawal_limit: Number(form.withdrawal_limit),
-      support_level: form.support_level,
-      perks: form.perks.split(",").map((p) => p.trim()).filter(Boolean),
-      member_count: editing?.member_count ?? 0,
-    };
-
-    setList((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [...prev, next];
-    });
-    toast.success(editing ? `“${next.name}” güncellendi.` : `“${next.name}” seviyesi eklendi.`);
-    setOpen(false);
-    setEditing(null);
+    if (Object.keys(errs).length > 0 || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/vip-levels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          id: editing?.id,
+          name: form.name,
+          level: Number(form.level),
+          min_points: Number(form.min_points),
+          cashback_pct: Number(form.cashback_pct),
+          monthly_bonus: Number(form.monthly_bonus),
+          withdrawal_limit: Number(form.withdrawal_limit),
+          support_level: form.support_level,
+          perks: form.perks
+            .split(",")
+            .map((p) => p.trim())
+            .filter(Boolean),
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<VipLevel>[] = [
@@ -193,7 +213,7 @@ export function VipLevelsView({ rows }: { rows: VipLevel[] }) {
 
       <DataTable
         columns={columns}
-        rows={list}
+        rows={rows}
         rowKey={(r) => r.id}
         emptyTitle="VIP seviyesi yok"
         emptyHint="Tanımlı VIP seviyesi bulunmuyor."

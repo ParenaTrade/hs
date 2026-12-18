@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { BadgePercent, Filter, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -37,9 +38,11 @@ const BONUS_FIELDS: FieldDef[] = [
     label: "Tip",
     type: "select",
     required: true,
-    options: ["İlk Yatırım", "Yatırım", "Kayıp", "Hoş Geldin", "Sadakat", "Doğum Günü", "Yüzde"].map(
-      (v) => ({ value: v, label: v }),
-    ),
+    // Listeyi veri katmanı ile aynı tut (promotions.type enum etiketleri)
+    options: ["Hoş Geldin", "Yatırım", "Yüzde", "Kayıp", "Manuel", "Deneme"].map((v) => ({
+      value: v,
+      label: v,
+    })),
   },
   { name: "value", label: "Bonus oranı (%)", type: "number", required: true, min: 1, max: 100 },
   { name: "max_amount", label: "Max bonus (₺)", type: "number", required: true, min: 0 },
@@ -63,37 +66,58 @@ const EMPTY_BONUS: Record<string, string> = {
 export function BonusesView({ query, result }: { query: BonusQuery; result: BonusResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<BonusRow | null>(null);
   const [form, setForm] = useState<Record<string, string>>(EMPTY_BONUS);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [localRows, setLocalRows] = useState<BonusRow[]>([]);
-  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<BonusRow | null>(null);
 
-  /** Durumu Aktif ↔ Pasif arasında değiştir (demo: lokal liste). */
-  const toggleStatus = (row: BonusRow) => {
+  /** Ortak istek gönderici — hata mesajını toast'a basar. */
+  const post = async (payload: Record<string, unknown>, okMessage: string) => {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/bonuses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "İşlem başarısız oldu.");
+        return false;
+      }
+      toast.success(out.message ?? okMessage);
+      router.refresh(); // tablo anında güncellenir
+      return true;
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Durumu Aktif ↔ Pasif arasında değiştir (gerçek kayıt). */
+  const toggleStatus = async (row: BonusRow) => {
     if (row.status === "Zamanlanmış") {
       toast.info(`“${row.name}” zamanlanmış — önce yayın takvimini düzenleyin.`);
       return;
     }
-    const next: BonusRow["status"] = row.status === "Aktif" ? "Pasif" : "Aktif";
-    setLocalRows((prev) => {
-      const exists = prev.some((r) => r.id === row.id);
-      return exists
-        ? prev.map((r) => (r.id === row.id ? { ...r, status: next } : r))
-        : [{ ...row, status: next }, ...prev];
-    });
-    toast.success(`“${row.name}” artık ${next.toLowerCase()}.`);
+    await post({ action: "toggle", id: row.id }, "Durum güncellendi.");
   };
 
-  /** Silme onayı — kaydı lokal listeden kaldırır. */
-  const confirmDelete = () => {
+  /** Silme onayı — kaydı veritabanından kaldırır. */
+  const confirmDelete = async () => {
     if (!pendingDelete) return;
-    setLocalRows((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    setRemovedIds((prev) => [...prev, pendingDelete.id]);
-    toast.success(`“${pendingDelete.name}” bonusu silindi.`);
-    setPendingDelete(null);
+    const ok = await post({ action: "delete", id: pendingDelete.id }, "Silindi.");
+    if (ok) setPendingDelete(null);
   };
 
   /** Tanımla / Düzenle formunu aç. */
@@ -118,34 +142,32 @@ export function BonusesView({ query, result }: { query: BonusQuery; result: Bonu
     setCreateOpen(true);
   };
 
-  /** Formu doğrula ve kaydet (demo: lokal listeye ekler). */
-  const submitForm = () => {
+  /** Formu doğrula ve kaydet (gerçek kayıt). */
+  const submitForm = async () => {
     const errs = validateFields(BONUS_FIELDS, form);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0 || busy) return;
 
-    const next: BonusRow = {
-      id: editing?.id ?? `b-local-${Date.now()}`,
-      name: form.name,
-      type: form.type,
-      value: Number(form.value),
-      max_amount: Number(form.max_amount),
-      min_deposit: Number(form.min_deposit),
-      wagering: Number(form.wagering),
-      starts_at: form.starts_at,
-      ends_at: form.ends_at,
-      status: editing?.status ?? "Zamanlanmış",
-      claim_count: editing?.claim_count ?? 0,
-      total_cost: editing?.total_cost ?? 0,
-    };
-
-    setLocalRows((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.name}” güncellendi.` : `“${next.name}” tanımlandı.`);
-    setCreateOpen(false);
-    setEditing(null);
+    const ok = await post(
+      {
+        action: editing ? "update" : "create",
+        id: editing?.id,
+        name: form.name,
+        type: form.type,
+        value: Number(form.value),
+        max_amount: Number(form.max_amount),
+        min_deposit: Number(form.min_deposit),
+        wagering: Number(form.wagering),
+        starts_at: form.starts_at,
+        ends_at: form.ends_at,
+        active: editing ? editing.status !== "Pasif" : true,
+      },
+      "Bonus tanımlandı.",
+    );
+    if (ok) {
+      setCreateOpen(false);
+      setEditing(null);
+    }
   };
 
   const columns: Column<BonusRow>[] = [
@@ -244,10 +266,8 @@ export function BonusesView({ query, result }: { query: BonusQuery; result: Bonu
     },
   ];
 
-  /** Lokal (yeni/güncellenen) kayıtları sayfa sonuçlarıyla birleştir. */
-  const merged = [...localRows, ...result.rows.filter((r) => !removedIds.includes(r.id))];
-  const seen = new Set<string>();
-  const rows = merged.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  /** Lokal kayıt yok — sayfa sonuçları doğrudan veritabanından gelir. */
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -289,13 +309,12 @@ export function BonusesView({ query, result }: { query: BonusQuery; result: Bonu
               onChange={(v) => set("type", v)}
               options={[
                 { value: "all", label: "Tüm türler" },
-                { value: "İlk Yatırım", label: "İlk Yatırım" },
-                { value: "Yatırım", label: "Yatırım" },
-                { value: "Kayıp", label: "Kayıp" },
                 { value: "Hoş Geldin", label: "Hoş Geldin" },
-                { value: "Sadakat", label: "Sadakat" },
-                { value: "Doğum Günü", label: "Doğum Günü" },
+                { value: "Yatırım", label: "Yatırım" },
                 { value: "Yüzde", label: "Yüzde" },
+                { value: "Kayıp", label: "Kayıp" },
+                { value: "Manuel", label: "Manuel" },
+                { value: "Deneme", label: "Deneme" },
               ]}
             />
           </FilterField>
@@ -328,7 +347,7 @@ export function BonusesView({ query, result }: { query: BonusQuery; result: Bonu
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + localRows.length - removedIds.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

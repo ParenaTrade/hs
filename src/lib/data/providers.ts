@@ -87,13 +87,18 @@ export async function getProviders(q: ProviderQuery): Promise<ProviderResult> {
         id: String(p.id),
         code: String(p.slug ?? ""),
         name: String(p.name ?? ""),
-        status: p.active ? "Aktif" : "Pasif",
+        status: !p.active
+          ? "Pasif"
+          : p.contract_pending
+            ? "Sözleşme Bekliyor"
+            : "Aktif",
         game_count: gameCounts[i]?.count ?? 0,
         category: Array.isArray(p.categories) && p.categories.length > 0
           ? String(p.categories[0])
           : "—",
-        api_url: "",
-        revenue_share: 0,
+        // api_url / revenue_share: 0009_migration kolonları
+        api_url: String(p.api_url ?? ""),
+        revenue_share: Number(p.revenue_share ?? 0),
         turnover_30d: 0,
         ggr_30d: 0,
         last_sync_at: String(p.last_sync_at ?? p.created_at ?? ""),

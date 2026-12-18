@@ -131,9 +131,9 @@ export async function getPaymentMethods(q: PaymentMethodQuery): Promise<PaymentM
           kind: (KIND_LABELS[kindKey] ?? kindKey) as PaymentMethod["kind"],
           min_amount: Number(r.min_amount ?? 0),
           max_amount: Number(r.max_amount ?? 0),
-          // Ücret kolonları şemada yok
-          fee_pct: 0,
-          fee_fixed: 0,
+          // Ücret kolonları 0008_migration ile eklendi; henüz yoksa 0.
+          fee_pct: Number(r.fee_pct ?? 0),
+          fee_fixed: Number(r.fee_fixed ?? 0),
           enabled: Boolean(r.active),
           priority: Number(r.sort_order ?? 0),
           deposit_count_30d: depCount.get(slug) ?? depCount.get(label) ?? 0,

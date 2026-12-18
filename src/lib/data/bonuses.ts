@@ -146,20 +146,32 @@ export async function getBonuses(q: BonusQuery): Promise<BonusResult> {
         cost.set(key, (cost.get(key) ?? 0) + Number(g.granted_amount ?? 0));
       }
 
-      const rows: BonusRow[] = list.map((p: Record<string, unknown>) => ({
-        id: String(p.id),
-        name: String(p.name ?? ""),
-        type: promoTypeLabel(p.type),
-        value: parsePercent(p.bonus_rule),
-        max_amount: Number(p.max_bonus ?? 0),
-        min_deposit: Number(p.min_deposit ?? 0),
-        wagering: parseMultiplier(p.casino_turnover ?? p.sports_turnover),
-        status: p.active ? "Aktif" : "Pasif",
-        starts_at: String(p.created_at ?? ""),
-        ends_at: String(p.updated_at ?? p.created_at ?? ""),
-        claim_count: claimCount.get(String(p.id)) ?? 0,
-        total_cost: Math.round((cost.get(String(p.id)) ?? 0) * 100) / 100,
-      }));
+      const nowMs = Date.now();
+      const rows: BonusRow[] = list.map((p: Record<string, unknown>) => {
+        const starts = String(p.starts_at ?? p.created_at ?? "");
+        const ends = String(p.ends_at ?? p.updated_at ?? p.created_at ?? "");
+        const status: BonusRow["status"] = !p.active
+          ? "Pasif"
+          : starts && new Date(starts).getTime() > nowMs
+            ? "Zamanlanmış"
+            : ends && new Date(ends).getTime() < nowMs
+              ? "Pasif"
+              : "Aktif";
+        return {
+          id: String(p.id),
+          name: String(p.name ?? ""),
+          type: promoTypeLabel(p.type),
+          value: parsePercent(p.bonus_rule),
+          max_amount: Number(p.max_bonus ?? 0),
+          min_deposit: Number(p.min_deposit ?? 0),
+          wagering: parseMultiplier(p.casino_turnover ?? p.sports_turnover),
+          status,
+          starts_at: starts,
+          ends_at: ends,
+          claim_count: claimCount.get(String(p.id)) ?? 0,
+          total_cost: Math.round((cost.get(String(p.id)) ?? 0) * 100) / 100,
+        };
+      });
 
       const all = allRes.count ?? 0;
       const active = activeRes.count ?? 0;

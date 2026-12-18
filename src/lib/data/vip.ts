@@ -84,12 +84,12 @@ export async function getVipLevels(q: VipQuery): Promise<VipResult> {
         level: Number(l.sort_order ?? 0),
         name: String(l.name_tr ?? l.code ?? ""),
         min_points: Number(l.turnover_threshold ?? 0),
-        // Şemada cashback / aylık bonus / çekim limiti kolonları yok → 0
-        cashback_pct: 0,
-        monthly_bonus: 0,
-        withdrawal_limit: 0,
-        support_level: "—",
-        perks: [],
+        // Ek kolonlar 0009_migration ile eklendi
+        cashback_pct: Number(l.cashback_pct ?? 0),
+        monthly_bonus: Number(l.monthly_bonus ?? 0),
+        withdrawal_limit: Number(l.withdrawal_limit ?? 0),
+        support_level: String(l.support_level ?? "—"),
+        perks: Array.isArray(l.perks) ? (l.perks as string[]).map(String) : [],
         member_count: counts[i]?.count ?? 0,
       }));
 

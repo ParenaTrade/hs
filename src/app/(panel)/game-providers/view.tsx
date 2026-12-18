@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Puzzle, Filter, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, SelectInput } from "@/components/ui/filter-bar";
@@ -60,9 +61,9 @@ const PROVIDER_FIELDS: FieldDef[] = [
 export function ProvidersView({ query, result }: { query: ProviderQuery; result: ProviderResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
-  const [local, setLocal] = useState<ProviderRow[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ProviderRow | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -95,40 +96,72 @@ export function ProvidersView({ query, result }: { query: ProviderQuery; result:
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(PROVIDER_FIELDS, form);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
-
-    const next: ProviderRow = {
-      id: editing?.id ?? `prv-local-${Date.now()}`,
-      name: form.name,
-      code: form.code,
-      category: form.category,
-      status: form.status as ProviderRow["status"],
-      api_url: form.api_url,
-      revenue_share: Number(form.revenue_share),
-      game_count: editing?.game_count ?? 0,
-      turnover_30d: editing?.turnover_30d ?? 0,
-      ggr_30d: editing?.ggr_30d ?? 0,
-      last_sync_at: editing?.last_sync_at ?? new Date().toISOString().slice(0, 16),
-    };
-
-    setLocal((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.name}” güncellendi.` : `“${next.name}” sağlayıcısı eklendi.`);
-    setOpen(false);
-    setEditing(null);
+    if (Object.keys(errs).length > 0 || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editing ? "update" : "create",
+          id: editing?.id,
+          name: form.name,
+          code: form.code,
+          category: form.category,
+          status: form.status,
+          api_url: form.api_url,
+          revenue_share: Number(form.revenue_share),
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setRemoved((prev) => [...prev, pendingDelete.id]);
-    setLocal((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    toast.success(`“${pendingDelete.name}” silindi.`);
-    setPendingDelete(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: pendingDelete.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Silinemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Silindi.");
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<ProviderRow>[] = [
@@ -207,12 +240,8 @@ export function ProvidersView({ query, result }: { query: ProviderQuery; result:
                   toast.error(out.error ?? "Senkronizasyon başarısız.");
                   return;
                 }
-                setLocal((prev) =>
-                  prev.map((row) =>
-                    row.id === r.id ? { ...row, last_sync_at: new Date().toISOString() } : row,
-                  ),
-                );
                 toast.success(out.message ?? "Senkronize edildi.");
+                router.refresh(); // tablo anında güncellenir
               } catch {
                 toast.error("İşlem sırasında hata oluştu.");
               }
@@ -241,10 +270,7 @@ export function ProvidersView({ query, result }: { query: ProviderQuery; result:
     },
   ];
 
-  const rows = [
-    ...local.filter((l) => !result.rows.some((r) => r.id === l.id)),
-    ...result.rows.filter((r) => !removed.includes(r.id)),
-  ];
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -303,7 +329,7 @@ export function ProvidersView({ query, result }: { query: ProviderQuery; result:
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + local.length - removed.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

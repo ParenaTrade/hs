@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { CreditCard, Filter, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, SelectInput } from "@/components/ui/filter-bar";
@@ -58,9 +59,9 @@ const METHOD_FIELDS: FieldDef[] = [
 export function PaymentMethodsView({ query, result }: { query: PaymentMethodQuery; result: PaymentMethodResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
-  const [local, setLocal] = useState<PaymentMethod[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<PaymentMethod | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -98,7 +99,7 @@ export function PaymentMethodsView({ query, result }: { query: PaymentMethodQuer
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(METHOD_FIELDS, form);
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
@@ -107,37 +108,63 @@ export function PaymentMethodsView({ query, result }: { query: PaymentMethodQuer
       setErrors((p) => ({ ...p, max_amount: "Max tutar min tutardan büyük olmalıdır." }));
       return;
     }
-
-    const next: PaymentMethod = {
-      id: editing?.id ?? `pm-local-${Date.now()}`,
-      name: form.name,
-      kind: form.kind as PaymentMethod["kind"],
-      min_amount: Number(form.min_amount),
-      max_amount: Number(form.max_amount),
-      fee_pct: Number(form.fee_pct),
-      fee_fixed: Number(form.fee_fixed),
-      priority: Number(form.priority),
-      enabled: form.enabled === "on",
-      deposit_count_30d: editing?.deposit_count_30d ?? 0,
-      deposit_amount_30d: editing?.deposit_amount_30d ?? 0,
-      last_updated_at: new Date().toISOString().slice(0, 10),
-    };
-
-    setLocal((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.name}” güncellendi.` : `“${next.name}” yöntemi eklendi.`);
-    setOpen(false);
-    setEditing(null);
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/payment-methods", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editing ? "update" : "create",
+          id: editing?.id,
+          label: form.name,
+          kind: form.kind,
+          min_amount: Number(form.min_amount),
+          max_amount: Number(form.max_amount),
+          fee_pct: Number(form.fee_pct),
+          fee_fixed: Number(form.fee_fixed),
+          sort_order: Number(form.priority),
+          active: form.enabled === "on",
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) {
+        toast.error(data?.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(data?.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setRemoved((prev) => [...prev, pendingDelete.id]);
-    setLocal((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    toast.success(`“${pendingDelete.name}” silindi.`);
-    setPendingDelete(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/payment-methods", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: pendingDelete.id }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) {
+        toast.error(data?.error ?? "Silinemedi.");
+        return;
+      }
+      toast.success(data?.message ?? "Silindi.");
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<PaymentMethod>[] = [
@@ -233,10 +260,7 @@ export function PaymentMethodsView({ query, result }: { query: PaymentMethodQuer
     },
   ];
 
-  const rows = [
-    ...local.filter((l) => !result.rows.some((r) => r.id === l.id)),
-    ...result.rows.filter((r) => !removed.includes(r.id)),
-  ];
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -307,7 +331,7 @@ export function PaymentMethodsView({ query, result }: { query: PaymentMethodQuer
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + local.length - removed.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

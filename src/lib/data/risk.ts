@@ -258,6 +258,25 @@ export async function getRisk(q: RiskQuery): Promise<RiskResult> {
         });
       }
 
+      /*── Kayıtlı kararlar (risk_alert_decisions — 0009) ─────── */
+      try {
+        const decRes = await db.from("risk_alert_decisions").select("alert_id, decision");
+        if (decRes.error) throw decRes.error;
+        const decisions = new Map<string, string>(
+          (decRes.data ?? []).map((d: { alert_id: string; decision: string }) => [
+            d.alert_id,
+            d.decision,
+          ]),
+        );
+        for (const a of alerts) {
+          const d = decisions.get(a.id);
+          if (d === "reviewing") a.status = "İnceleniyor";
+          else if (d === "closed") a.status = "Kapatıldı";
+        }
+      } catch {
+        // Tablo henüz yoksa (0009 migration'ı uygulanmadı) liste yine çalışır
+      }
+
       /*── Filtre + sayfalama ──────────────────────────────────── */
       const filtered = alerts.filter((r) => {
         if (q.severity && q.severity !== "all" && r.severity !== q.severity) return false;

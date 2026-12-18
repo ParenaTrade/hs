@@ -92,13 +92,12 @@ export async function getBonusCodes(q: BonusCodeQuery): Promise<BonusCodeResult>
 
       const list = data ?? [];
 
-      const [allRes, activeRes] = await Promise.all([
+      const [allRes] = await Promise.all([
         db.from("bonus_codes").select("id", { count: "exact", head: true }),
-        db.from("bonus_codes").select("id", { count: "exact", head: true }).eq("active", true),
       ]);
 
       // Kullanım sayıları: bonus_grants.bonus_code_id
-      const claims = await Promise.all(
+      const claimCounts = await Promise.all(
         list.map((c: { id: string }) =>
           db
             .from("bonus_grants")
@@ -107,33 +106,59 @@ export async function getBonusCodes(q: BonusCodeQuery): Promise<BonusCodeResult>
         ),
       );
 
-      const rows: BonusCodeRow[] = list.map((c: Record<string, unknown>, i: number) => ({
-        id: String(c.id),
-        code: String(c.code ?? ""),
-        bonus_name: String(c.name ?? ""),
-        // bonus_codes tablosunda kullanım tipi (Tekil/Çoklu/Sınırsız) kolonu yok
-        type: "Sınırsız",
-        max_claims: null,
-        claims: claims[i]?.count ?? 0,
-        status: c.active ? "Aktif" : "Pasif",
-        starts_at: String(c.created_at ?? ""),
-        ends_at: String(c.created_at ?? ""),
-        created_by: "",
-      }));
+      const CLAIM_LABELS: Record<string, string> = {
+        single: "Tekil",
+        many: "Çoklu",
+        unlimited: "Sınırsız",
+      };
+      const now = Date.now();
+
+      const rows: BonusCodeRow[] = list.map((c: Record<string, unknown>, i: number) => {
+        const used = claimCounts[i]?.count ?? 0;
+        const max = c.max_claims === null || c.max_claims === undefined ? null : Number(c.max_claims);
+        const starts = String(c.starts_at ?? c.created_at ?? "");
+        const ends = String(c.ends_at ?? c.created_at ?? "");
+        const expired = ends ? new Date(ends).getTime() < now : false;
+        const status: BonusCodeRow["status"] = !c.active
+          ? "Pasif"
+          : expired || (max !== null && used >= max)
+            ? "Tükendi"
+            : "Aktif";
+        return {
+          id: String(c.id),
+          code: String(c.code ?? ""),
+          bonus_name: String(c.name ?? ""),
+          // claim_type / max_claims / tarihler: 0009_migration kolonları
+          type: (CLAIM_LABELS[String(c.claim_type ?? "unlimited")] ??
+            "Sınırsız") as BonusCodeRow["type"],
+          max_claims: max,
+          claims: used,
+          status,
+          starts_at: starts,
+          ends_at: ends,
+          created_by: String(c.created_by ?? ""),
+        };
+      });
 
       const visible = rows.filter((r) => {
+        if (q.status && q.status !== "all" && r.status !== q.status) return false;
         if (q.type && q.type !== "all" && r.type !== q.type) return false;
         return true;
       });
 
       const all = allRes.count ?? 0;
-      const active = activeRes.count ?? 0;
+      const active = rows.filter((r) => r.status === "Aktif").length;
 
       return {
         rows: visible,
         total: count ?? visible.length,
         isDemo: false,
-        counts: { all, active, passive: all - active, exhausted: 0 },
+        counts: {
+          all,
+          active,
+          passive: rows.filter((r) => r.status === "Pasif").length,
+          exhausted: rows.filter((r) => r.status === "Tükendi").length,
+        },
       };
     } catch {
       // Supabase hatası → demo veriye düş

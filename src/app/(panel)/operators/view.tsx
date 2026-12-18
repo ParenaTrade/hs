@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ShieldUser, Filter, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -77,11 +78,15 @@ function buildFields(roles: string[]): FieldDef[] {
 export function OperatorsView({ query, result }: { query: OperatorQuery; result: OperatorResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
-  const FIELDS = buildFields(result.roles);
+  const FIELDS = buildFields(result.roles).map((f) =>
+    f.name === "password" && editing
+      ? { ...f, required: false, hint: "Değiştirmek için doldurun; boş bırakılırsa korunur." }
+      : f,
+  );
 
-  const [local, setLocal] = useState<OperatorRow[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<OperatorRow | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -116,40 +121,74 @@ export function OperatorsView({ query, result }: { query: OperatorQuery; result:
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(FIELDS, form);
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
-
-    const next: OperatorRow = {
-      id: editing?.id ?? `opr-local-${Date.now()}`,
-      username: form.username,
-      full_name: form.full_name,
-      email: form.email,
-      role: form.role,
-      status: form.status as OperatorRow["status"],
-      two_factor: form.two_factor === "on",
-      last_login_at: editing?.last_login_at ?? null,
-      last_ip: editing?.last_ip ?? null,
-      created_at: editing?.created_at ?? new Date().toISOString().slice(0, 10),
-      action_count_7d: editing?.action_count_7d ?? 0,
-    };
-
-    setLocal((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.full_name}” güncellendi.` : `Operatör “${next.full_name}” eklendi.`);
-    setOpen(false);
-    setEditing(null);
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/operators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editing ? "update" : "create",
+          id: editing?.id,
+          full_name: form.full_name,
+          username: form.username,
+          email: form.email,
+          role: form.role,
+          status: form.status,
+          two_factor: form.two_factor,
+          password: form.password || undefined,
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setRemoved((prev) => [...prev, pendingDelete.id]);
-    setLocal((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    toast.success(`Operatör “${pendingDelete.full_name}” silindi.`);
-    setPendingDelete(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/operators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: pendingDelete.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Silinemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Silindi.");
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<OperatorRow>[] = [
@@ -241,10 +280,7 @@ export function OperatorsView({ query, result }: { query: OperatorQuery; result:
     },
   ];
 
-  const rows = [
-    ...local.filter((l) => !result.rows.some((r) => r.id === l.id)),
-    ...result.rows.filter((r) => !removed.includes(r.id)),
-  ];
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -326,7 +362,7 @@ export function OperatorsView({ query, result }: { query: OperatorQuery; result:
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + local.length - removed.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

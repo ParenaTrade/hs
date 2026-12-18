@@ -35,6 +35,8 @@ export interface CasinoGameResult extends PageSlice<CasinoGame> {
   isDemo: boolean;
   counts: { all: number; active: number; passive: number; maintenance: number };
   providers: string[];
+  /** Oyun formu için kategori listesi (game_categories — 0009) */
+  categories: string[];
 }
 
 const PROVIDERS = [
@@ -87,28 +89,69 @@ export async function getCasinoGames(q: CasinoGameQuery): Promise<CasinoGameResu
       }
       const providers = [...provNames.values()].sort();
 
+      // Kategori listesi (game_categories — 0009); tablo yoksa varsayılan set
+      let categories: string[] = [];
+      try {
+        const cRes = await db
+          .from("game_categories")
+          .select("name, visible")
+          .order("sort_order", { ascending: true });
+        if (!cRes.error)
+          categories = (cRes.data ?? [])
+            .filter((c: { visible?: boolean }) => c.visible !== false)
+            .map((c: { name: string }) => String(c.name));
+      } catch {
+        categories = [];
+      }
+      if (categories.length === 0) categories = [...CATEGORIES];
+
       const [allRes, activeRes] = await Promise.all([
         db.from("games").select("id", { count: "exact", head: true }),
         db.from("games").select("id", { count: "exact", head: true }).eq("active", true),
+        db.from("games").select("id", { count: "exact", head: true }).eq("maintenance", true),
       ]);
       const all = allRes.count ?? 0;
       const active = activeRes.count ?? 0;
-      const counts = { all, active, passive: all - active, maintenance: 0 };
-
-      // Şemada "bakım" durumu yok (yalnızca active bayrağı) → boş sonuç
-      if (q.status === "Bakım") {
-        return { rows: [], total: 0, isDemo: false, counts, providers };
+      // Bakım kolonu henüz yoksa (0009 öncesi) sayaç0 kalır, sayfa çökmez
+      let hasMaint = true;
+      let maintenance = 0;
+      try {
+        const probe = await db.from("games").select("id").eq("maintenance", true).limit(1);
+        if (probe.error) hasMaint = false;
+        else {
+          const mRes = await db
+            .from("games")
+            .select("id", { count: "exact", head: true })
+            .eq("maintenance", true);
+          maintenance = mRes.error ? 0 : (mRes.count ?? 0);
+        }
+      } catch {
+        hasMaint = false;
       }
+      const counts = {
+        all,
+        active,
+        passive: all - active,
+        maintenance,
+      };
 
       let query = db.from("games").select("*, game_providers(name)", { count: "exact" });
       if (q.provider && q.provider !== "all") {
         const providerId = provIds.get(q.provider);
-        if (!providerId) return { rows: [], total: 0, isDemo: false, counts, providers };
+        if (!providerId)
+          return { rows: [], total: 0, isDemo: false, counts, providers, categories };
         query = query.eq("provider_id", providerId);
       }
       if (q.category && q.category !== "all") query = query.eq("category", q.category);
-      if (q.status === "Aktif") query = query.eq("active", true);
+      if (q.status === "Aktif") {
+        query = query.eq("active", true);
+        if (hasMaint) query = query.eq("maintenance", false);
+      }
       if (q.status === "Pasif") query = query.eq("active", false);
+      if (q.status === "Bakım") {
+        if (!hasMaint) return { rows: [], total: 0, isDemo: false, counts, providers, categories };
+        query = query.eq("maintenance", true);
+      }
       if (q.from) query = query.gte("added_at", q.from);
       if (q.to) {
         const to = new Date(q.to);
@@ -135,14 +178,14 @@ export async function getCasinoGames(q: CasinoGameQuery): Promise<CasinoGameResu
         name: String(g.name ?? ""),
         provider: String(g.game_providers?.name ?? "—"),
         category: String(g.category ?? ""),
-        // RTP / tur / ciro / GGR kolonları şemada yok
-        rtp: 0,
-        status: g.active ? "Aktif" : "Pasif",
+        // RTP / öne çıkan / bakım: 0009_migration kolonları
+        rtp: Number(g.rtp ?? 0),
+        status: g.maintenance ? "Bakım" : g.active ? "Aktif" : "Pasif",
         rounds: 0,
         turnover: 0,
         ggr: 0,
-        featured: false,
-        updated_at: String(g.last_sync_at ?? g.added_at ?? ""),
+        featured: Boolean(g.featured),
+        updated_at: String(g.updated_at ?? g.last_sync_at ?? g.added_at ?? ""),
       }));
 
       return {
@@ -151,6 +194,7 @@ export async function getCasinoGames(q: CasinoGameQuery): Promise<CasinoGameResu
         isDemo: false,
         counts,
         providers,
+        categories,
       };
     } catch {
       // Supabase hatası → demo veriye düş
@@ -176,5 +220,6 @@ export async function getCasinoGames(q: CasinoGameQuery): Promise<CasinoGameResu
       maintenance: DEMO.filter((g) => g.status === "Bakım").length,
     },
     providers: PROVIDERS,
+    categories: [...CATEGORIES],
   };
 }

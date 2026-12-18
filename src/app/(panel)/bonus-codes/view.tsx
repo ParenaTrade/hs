@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Ticket, Filter, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -61,9 +62,9 @@ const CODE_FIELDS: FieldDef[] = [
 export function BonusCodesView({ query, result }: { query: BonusCodeQuery; result: BonusCodeResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
-  const [local, setLocal] = useState<BonusCodeRow[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<BonusCodeRow | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -103,7 +104,7 @@ export function BonusCodesView({ query, result }: { query: BonusCodeQuery; resul
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(CODE_FIELDS, form);
     if (form.type !== "Sınırsız" && !form.max_claims.trim()) {
       errs.max_claims = "Bu tür için maks. kullanım zorunludur.";
@@ -112,36 +113,70 @@ export function BonusCodesView({ query, result }: { query: BonusCodeQuery; resul
       errs.ends_at = "Bitiş tarihi başlangıçtan sonra olmalıdır.";
     }
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
-
-    const next: BonusCodeRow = {
-      id: editing?.id ?? `bc-local-${Date.now()}`,
-      code: form.code.toUpperCase(),
-      bonus_name: form.bonus_name,
-      type: form.type as BonusCodeRow["type"],
-      max_claims: form.type === "Sınırsız" || !form.max_claims ? null : Number(form.max_claims),
-      claims: editing?.claims ?? 0,
-      status: editing?.status ?? "Aktif",
-      starts_at: form.starts_at,
-      ends_at: form.ends_at,
-      created_by: editing?.created_by ?? "akin",
-    };
-
-    setLocal((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.code}” güncellendi.` : `“${next.code}” kodu oluşturuldu.`);
-    setOpen(false);
-    setEditing(null);
+    if (Object.keys(errs).length > 0 || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/bonus-codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editing ? "update" : "create",
+          id: editing?.id,
+          code: form.code.toUpperCase(),
+          bonus_name: form.bonus_name,
+          type: form.type,
+          max_claims: form.type === "Sınırsız" || !form.max_claims ? null : Number(form.max_claims),
+          starts_at: form.starts_at,
+          ends_at: form.ends_at,
+          active: editing ? editing.status !== "Pasif" : true,
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setRemoved((prev) => [...prev, pendingDelete.id]);
-    setLocal((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    toast.success(`“${pendingDelete.code}” silindi.`);
-    setPendingDelete(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/bonus-codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: pendingDelete.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Silinemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Silindi.");
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<BonusCodeRow>[] = [
@@ -220,10 +255,7 @@ export function BonusCodesView({ query, result }: { query: BonusCodeQuery; resul
     },
   ];
 
-  const rows = [
-    ...local.filter((l) => !result.rows.some((r) => r.id === l.id)),
-    ...result.rows.filter((r) => !removed.includes(r.id)),
-  ];
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -300,7 +332,7 @@ export function BonusCodesView({ query, result }: { query: BonusCodeQuery; resul
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + local.length - removed.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

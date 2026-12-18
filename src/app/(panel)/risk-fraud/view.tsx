@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ShieldAlert, Filter } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -39,7 +40,38 @@ const STATUS_TONES: Record<string, "warning" | "info" | "neutral"> = {
 export function RiskView({ query, result }: { query: RiskQuery; result: RiskResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
   const [detail, setDetail] = useState<RiskAlert | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  /** Kararı veritabanına yaz (risk_alert_decisions) ve listeyi tazele. */
+  const decide = async (action: "review" | "close") => {
+    if (!detail || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/risk-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, alertId: detail.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setDetail(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const columns: Column<RiskAlert>[] = [
     {
@@ -197,21 +229,17 @@ export function RiskView({ query, result }: { query: RiskQuery; result: RiskResu
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`#${detail?.id} incelenmeye alındı.`);
-                setDetail(null);
-              }}
-              className="h-10 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1"
+              disabled={busy}
+              onClick={() => decide("review")}
+              className="h-10 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-fill-1 disabled:opacity-60"
             >
               İncelemeye Al
             </button>
             <button
               type="button"
-              onClick={() => {
-                toast.success(`#${detail?.id} kapatıldı ve kayda alındı.`);
-                setDetail(null);
-              }}
-              className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
+              disabled={busy}
+              onClick={() => decide("close")}
+              className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:opacity-60"
             >
               Uyarıyı Kapat
             </button>

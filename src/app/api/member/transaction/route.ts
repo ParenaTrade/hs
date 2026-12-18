@@ -6,7 +6,10 @@ import { getCurrentMember } from "@/lib/member-auth";
  * POST /api/member/transaction — oyuncu yatırım / çekim talebi.
  * body: { type: "deposit" | "withdrawal", amount: number, method?: string, iban?: string }
  *
- * Yatırım: tutar bakiyeye eklenir (demo/otomatik onay).
+ * Yatırım: tutar bakiyeye EKLENMEZ — talep 'pending' kaydedilir ve admin
+ * panelinde Onayla/Reddet ile karara bağlanır (onaylanan tutar bakiyeye işlenir).
+ * Yöntem doğrulaması: payment_methods tablosu doluysa yöntem aktif olmalı
+ * ve tutar min/max limitleri içinde olmalı.
  * Çekim: KYC doğrulanmış olmalı, tutar bakiyeden düşülür, talep 'pending' kaydedilir.
  */
 
@@ -44,6 +47,26 @@ export async function POST(req: Request) {
     if (amount < 50) return err("Minimum yatırım tutarı ₺50'dir.");
     if (amount > 1_000_000) return err("Tek seferlik maksimum yatırım ₺1.000.000'dir.");
 
+    // Aktif ödeme yöntemleri (Admin > Ödeme Yöntemleri). Tablo doluysa
+    // yöntem zorunlu doğrulamadan geçer; boşsa eski değerlerle devam edilir.
+    let methodSlug = String(body.method ?? "manual");
+    let methodLabel = methodSlug;
+    const { data: activeMethods } = await db
+      .from("payment_methods")
+      .select("slug, label, min_amount, max_amount")
+      .eq("active", true);
+    const list = activeMethods ?? [];
+    if (list.length > 0) {
+      const m = list.find((x) => x.slug === body.method);
+      if (!m) return err("Seçtiğiniz ödeme yöntemi artık aktif değil. Listeyi yenileyin.", 409);
+      const min = Number(m.min_amount ?? 0);
+      const max = Number(m.max_amount ?? 0);
+      if (min > 0 && amount < min) return err(`Bu yöntem için minimum yatırım ${min} ₺'dir.`);
+      if (max > 0 && amount > max) return err(`Bu yöntem için maksimum yatırım ${max} ₺'dir.`);
+      methodSlug = m.slug;
+      methodLabel = m.label;
+    }
+
     // Yatırım talebi onaya gider: bakiye YATIRIM ONAYINDA eklenir
     // (paneldeki Yatırımlar sayfasında Onayla/Reddet ile karara bağlanır).
     const { error: txnErr } = await db.from("transactions").insert({
@@ -51,8 +74,8 @@ export async function POST(req: Request) {
       type: "deposit",
       amount,
       try_amount: amount,
-      provider: body.method ?? "manual",
-      meta: { method: body.method ?? "manual" },
+      provider: methodSlug,
+      meta: { method: methodSlug, method_label: methodLabel },
       status: "pending",
     });
     if (txnErr) {

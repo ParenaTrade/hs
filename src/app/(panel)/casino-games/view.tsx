@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Gamepad2, Filter, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, DateInput, SelectInput } from "@/components/ui/filter-bar";
@@ -31,23 +32,28 @@ const STATUS_TONES: Record<string, "success" | "neutral" | "warning"> = {
   Bakım: "warning",
 };
 
-const GAME_FIELDS: FieldDef[] = [
-  { name: "name", label: "Oyun adı", required: true, placeholder: "ör. Sweet Bonanza" },
-  {
-    name: "provider",
-    label: "Sağlayıcı",
-    type: "select",
-    required: true,
-    options: ["PRAGMATIC", "EVOLUTION", "PLAYNGO", "NETENT", "ELOBET", "EZUGI", "HABANERO", "SPRIBE"].map(
-      (v) => ({ value: v, label: v }),
-    ),
-  },
+/** Sağlayıcı/kategori listesi DB'den gelir → alan listesi buna göre kurulur. */
+function buildGameFields(providers: string[], categories: string[]): FieldDef[] {
+  const list = providers.length > 0 ? providers : ["PRAGMATIC", "EVOLUTION", "NETENT"];
+  const cats =
+    categories.length > 0
+      ? categories
+      : ["Slot", "Canlı Casino", "Masa Oyunları", "Jackpot", "Crash", "Kazı Kazan"];
+  return [
+    { name: "name", label: "Oyun adı", required: true, placeholder: "ör. Sweet Bonanza" },
+    {
+      name: "provider",
+      label: "Sağlayıcı",
+      type: "select",
+      required: true,
+      options: list.map((v) => ({ value: v, label: v })),
+    },
   {
     name: "category",
     label: "Kategori",
     type: "select",
     required: true,
-    options: ["Slot", "Canlı Casino", "Masa Oyunları", "Jackpot", "Crash", "Kazı Kazan"].map((v) => ({
+    options: cats.map((v) => ({
       value: v,
       label: v,
     })),
@@ -70,14 +76,17 @@ const GAME_FIELDS: FieldDef[] = [
       { value: "off", label: "Hayır" },
     ],
   },
-];
+  ];
+}
 
 export function CasinoGamesView({ query, result }: { query: CasinoGameQuery; result: CasinoGameResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
-  const [local, setLocal] = useState<CasinoGame[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
+  const GAME_FIELDS = buildGameFields(result.providers, result.categories);
+
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CasinoGame | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -110,40 +119,72 @@ export function CasinoGamesView({ query, result }: { query: CasinoGameQuery; res
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(GAME_FIELDS, form);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
-
-    const next: CasinoGame = {
-      id: editing?.id ?? `g-local-${Date.now()}`,
-      name: form.name,
-      provider: form.provider,
-      category: form.category,
-      rtp: Number(form.rtp),
-      status: form.status as CasinoGame["status"],
-      featured: form.featured === "on",
-      rounds: editing?.rounds ?? 0,
-      turnover: editing?.turnover ?? 0,
-      ggr: editing?.ggr ?? 0,
-      updated_at: new Date().toISOString().slice(0, 10),
-    };
-
-    setLocal((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.name}” güncellendi.` : `“${next.name}” oyunu eklendi.`);
-    setOpen(false);
-    setEditing(null);
+    if (Object.keys(errs).length > 0 || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editing ? "update" : "create",
+          id: editing?.id,
+          name: form.name,
+          provider: form.provider,
+          category: form.category,
+          rtp: Number(form.rtp),
+          status: form.status,
+          featured: form.featured === "on",
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setRemoved((prev) => [...prev, pendingDelete.id]);
-    setLocal((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    toast.success(`“${pendingDelete.name}” silindi.`);
-    setPendingDelete(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: pendingDelete.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Silinemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Silindi.");
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<CasinoGame>[] = [
@@ -202,10 +243,7 @@ export function CasinoGamesView({ query, result }: { query: CasinoGameQuery; res
     },
   ];
 
-  const rows = [
-    ...local.filter((l) => !result.rows.some((r) => r.id === l.id)),
-    ...result.rows.filter((r) => !removed.includes(r.id)),
-  ];
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -295,7 +333,7 @@ export function CasinoGamesView({ query, result }: { query: CasinoGameQuery; res
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + local.length - removed.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

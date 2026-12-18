@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { LayoutGrid, Filter, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterBar, FilterField, SearchInput, SelectInput } from "@/components/ui/filter-bar";
@@ -56,9 +57,9 @@ const CATEGORY_FIELDS: FieldDef[] = [
 export function CategoriesView({ query, result }: { query: CategoryQuery; result: CategoryResult }) {
   const { values, set, apply, reset, patch } = useFilters(DEFAULTS);
   const toast = useToast();
+  const router = useRouter();
 
-  const [local, setLocal] = useState<CategoryRow[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CategoryRow | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -84,39 +85,72 @@ export function CategoriesView({ query, result }: { query: CategoryQuery; result
     setOpen(true);
   };
 
-  const submit = () => {
+  const submit = async () => {
     const errs = validateFields(CATEGORY_FIELDS, form);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
-
-    const next: CategoryRow = {
-      id: editing?.id ?? `cat-local-${Date.now()}`,
-      name: form.name,
-      slug: form.slug,
-      kind: form.kind as CategoryRow["kind"],
-      icon: form.icon,
-      sort_order: Number(form.sort_order),
-      visible: form.visible === "on",
-      game_count: editing?.game_count ?? 0,
-      turnover_30d: editing?.turnover_30d ?? 0,
-      updated_at: new Date().toISOString().slice(0, 10),
-    };
-
-    setLocal((prev) => {
-      const exists = prev.some((r) => r.id === next.id);
-      return exists ? prev.map((r) => (r.id === next.id ? next : r)) : [next, ...prev];
-    });
-    toast.success(editing ? `“${next.name}” güncellendi.` : `“${next.name}” kategorisi eklendi.`);
-    setOpen(false);
-    setEditing(null);
+    if (Object.keys(errs).length > 0 || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/game-categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editing ? "update" : "create",
+          id: editing?.id,
+          name: form.name,
+          slug: form.slug,
+          kind: form.kind,
+          icon: form.icon,
+          sort_order: Number(form.sort_order),
+          visible: form.visible === "on",
+        }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Kaydedilemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Kaydedildi.");
+      setOpen(false);
+      setEditing(null);
+      router.refresh(); // tablo anında güncellenir
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setRemoved((prev) => [...prev, pendingDelete.id]);
-    setLocal((prev) => prev.filter((r) => r.id !== pendingDelete.id));
-    toast.success(`“${pendingDelete.name}” silindi.`);
-    setPendingDelete(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/game-categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: pendingDelete.id }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || out.error) {
+        toast.error(out.error ?? "Silinemedi.");
+        return;
+      }
+      toast.success(out.message ?? "Silindi.");
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      toast.error("Bağlantı hatası, tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: Column<CategoryRow>[] = [
@@ -188,11 +222,8 @@ export function CategoriesView({ query, result }: { query: CategoryQuery; result
     },
   ];
 
-  /** Lokal kayıtlar + silinenler uygulanmış sayfa sonuçları. */
-  const rows = [
-    ...local.filter((l) => !result.rows.some((r) => r.id === l.id)),
-    ...result.rows.filter((r) => !removed.includes(r.id)),
-  ];
+  /** Lokal kayıt yok — sayfa sonuçları doğrudan veritabanından gelir. */
+  const rows = result.rows;
 
   return (
     <div className="space-y-4">
@@ -262,7 +293,7 @@ export function CategoriesView({ query, result }: { query: CategoryQuery; result
         pagination={{
           page: query.page,
           pageSize: query.pageSize,
-          total: result.total + local.length - removed.length,
+          total: result.total,
           onPageChange: (p) => patch({ page: String(p) }),
           onPageSizeChange: (n) => patch({ size: String(n), page: "1" }),
         }}

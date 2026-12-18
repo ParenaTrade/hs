@@ -109,11 +109,24 @@ export async function getCategories(q: CategoryQuery): Promise<CategoryResult> {
 
   if (db) {
     try {
-      const { data, error } = await db.from("games").select("category, added_at");
-      if (error) throw error;
+      // 1) Gerçek kategori tanımları (game_categories — 0009_migration)
+      // Tablo henüz yoksa hata yutulur → oyunlardan türetilen listeye düşülür
+      let defs: Array<Record<string, unknown>> | null = null;
+      try {
+        const dRes = await db
+          .from("game_categories")
+          .select("*")
+          .order("sort_order", { ascending: true });
+        if (!dRes.error) defs = dRes.data as Array<Record<string, unknown>>;
+      } catch {
+        defs = null;
+      }
+
+      const { data: games, error: gErr } = await db.from("games").select("category, added_at");
+      if (gErr) throw gErr;
 
       const stats = new Map<string, { count: number; last: string }>();
-      for (const g of data ?? []) {
+      for (const g of games ?? []) {
         const name = String((g as { category?: string }).category ?? "").trim() || "Diğer";
         const added = String((g as { added_at?: string }).added_at ?? "");
         const cur = stats.get(name) ?? { count: 0, last: "" };
@@ -122,25 +135,64 @@ export async function getCategories(q: CategoryQuery): Promise<CategoryResult> {
         stats.set(name, cur);
       }
 
-      const rows: CategoryRow[] = [...stats.entries()]
-        .sort((a, b) => a[0].localeCompare(b[0], "tr"))
-        .map(([name, s], i) => ({
-          id: `cat-${slugify(name)}`,
-          name,
-          slug: slugify(name),
-          kind: categoryKind(name),
-          game_count: s.count,
-          sort_order: (i + 1) * 10,
-          // Kategori görünürlüğü şemada tutulmuyor → tümü görünür
-          visible: true,
-          icon: ICONS[name] ?? "🎲",
-          turnover_30d: 0,
-          updated_at: s.last,
-        }));
+      let rows: CategoryRow[];
+
+      if ((defs ?? []).length > 0) {
+        rows = (defs ?? []).map((d: Record<string, unknown>) => {
+          const name = String(d.name ?? "");
+          const s = stats.get(name);
+          return {
+            id: String(d.id),
+            name,
+            slug: String(d.slug ?? slugify(name)),
+            kind: (String(d.kind ?? "Casino") as CategoryRow["kind"]),
+            game_count: s?.count ?? 0,
+            sort_order: Number(d.sort_order ?? 0),
+            visible: d.visible !== false,
+            icon: String(d.icon ?? ICONS[name] ?? "🎲"),
+            turnover_30d: 0,
+            updated_at: s?.last ?? String(d.updated_at ?? d.created_at ?? ""),
+          };
+        });
+        // Tanımda olmayan ama oyunlarda görünen kategoriler de listelensin
+        const known = new Set(rows.map((r) => r.name));
+        for (const [name, s] of stats) {
+          if (known.has(name)) continue;
+          rows.push({
+            id: `cat-${slugify(name)}`,
+            name,
+            slug: slugify(name),
+            kind: categoryKind(name),
+            game_count: s.count,
+            sort_order: 900,
+            visible: true,
+            icon: ICONS[name] ?? "🎲",
+            turnover_30d: 0,
+            updated_at: s.last,
+          });
+        }
+      } else {
+        // Tablo boşsa (migration henüz uygulanmadı) oyunlardan türet
+        rows = [...stats.entries()]
+          .sort((a, b) => a[0].localeCompare(b[0], "tr"))
+          .map(([name, s], i) => ({
+            id: `cat-${slugify(name)}`,
+            name,
+            slug: slugify(name),
+            kind: categoryKind(name),
+            game_count: s.count,
+            sort_order: (i + 1) * 10,
+            visible: true,
+            icon: ICONS[name] ?? "🎲",
+            turnover_30d: 0,
+            updated_at: s.last,
+          }));
+      }
 
       const filtered = rows.filter((c) => {
         if (q.kind && q.kind !== "all" && c.kind !== q.kind) return false;
-        if (q.visible === "hidden") return false;
+        if (q.visible === "visible" && !c.visible) return false;
+        if (q.visible === "hidden" && c.visible) return false;
         if (!contains([c.name, c.slug], q.search)) return false;
         return true;
       });
@@ -148,7 +200,11 @@ export async function getCategories(q: CategoryQuery): Promise<CategoryResult> {
       return {
         ...paginate(filtered, q.page, q.pageSize),
         isDemo: false,
-        counts: { all: rows.length, visible: rows.length, hidden: 0 },
+        counts: {
+          all: rows.length,
+          visible: rows.filter((r) => r.visible).length,
+          hidden: rows.filter((r) => !r.visible).length,
+        },
       };
     } catch {
       // Supabase hatası → demo veriye düş
