@@ -42,3 +42,6 @@ supabase/_*.log
 build.log
 *.log
 *.out.txt
+
+.vercel
+.env*
