@@ -80,18 +80,19 @@ export function OperatorsView({ query, result }: { query: OperatorQuery; result:
   const toast = useToast();
   const router = useRouter();
 
-  const FIELDS = buildFields(result.roles).map((f) =>
-    f.name === "password" && editing
-      ? { ...f, required: false, hint: "Değiştirmek için doldurun; boş bırakılırsa korunur." }
-      : f,
-  );
-
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<OperatorRow | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pendingDelete, setPendingDelete] = useState<OperatorRow | null>(null);
+
+  // editing state'inden sonra hesaplanmalı (aksi halde TDZ hatası)
+  const FIELDS = buildFields(result.roles).map((f) =>
+    f.name === "password" && editing
+      ? { ...f, required: false, hint: "Değiştirmek için doldurun; boş bırakılırsa korunur." }
+      : f,
+  );
 
   const openForm = (row?: OperatorRow) => {
     setErrors({});
