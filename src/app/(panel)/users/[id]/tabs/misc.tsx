@@ -12,6 +12,8 @@ import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { FormModal, validateFields, DetailRows, type FieldDef } from "@/components/ui/form-modal";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatDateTime, formatTRY } from "@/lib/format";
+import { kycFileLabel, kycFileName } from "@/lib/kyc";
+import { KycImage } from "@/components/kyc-image";
 import type { MemberDetailResult } from "@/lib/data/member-detail";
 
 type Data = MemberDetailResult;
@@ -469,8 +471,8 @@ export function KycTab({ data }: { data: Data }) {
       >
         {reviewing && (
           <div className="space-y-4">
-            <div className="flex aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-line bg-sunken text-[13px] text-fg-muted">
-              Belge önizlemesi — {reviewing.file_path.split("/").pop()}
+            <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg border border-dashed border-line bg-sunken">
+              <KycImage path={reviewing.file_path} />
             </div>
             <DetailRows
               rows={[
@@ -481,7 +483,7 @@ export function KycTab({ data }: { data: Data }) {
                   "İnceleme",
                   reviewing.reviewed_at ? formatDate(reviewing.reviewed_at) : "İncelenmedi",
                 ],
-                ["Dosya", reviewing.file_path],
+                ["Dosya", kycFileLabel(reviewing.file_path)],
               ]}
             />
           </div>
@@ -725,7 +727,7 @@ function makeKycColumns(onReview: (r: KycDoc) => void): Column<KycDoc>[] {
       header: "Dosya",
       render: (r) => (
         <span className="flex items-center gap-1 font-mono text-[12.5px] text-fg-muted">
-          <ExternalLink className="size-3.5" /> {r.file_path.split("/").pop()}
+          <ExternalLink className="size-3.5" /> {kycFileName(r.file_path)}
         </span>
       ),
     },

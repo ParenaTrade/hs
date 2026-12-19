@@ -14,6 +14,8 @@ import { DetailRows } from "@/components/ui/form-modal";
 import { useToast } from "@/components/ui/toast";
 import { useFilters } from "@/hooks/use-filters";
 import { formatDateTime } from "@/lib/format";
+import { kycFileLabel, kycFileName } from "@/lib/kyc";
+import { KycImage } from "@/components/kyc-image";
 import type { KycDocument } from "@/lib/types";
 import type { KycQuery, KycResult } from "@/lib/data/kyc";
 
@@ -107,7 +109,7 @@ export function KycView({ query, result }: { query: KycQuery; result: KycResult 
       render: (r) => (
         <span className="flex items-center gap-1.5 font-mono text-[12.5px] text-fg-muted">
           <FileText className="size-3.5" />
-          {r.file_path.split("/").pop()}
+          {kycFileName(r.file_path)}
         </span>
       ),
     },
@@ -244,21 +246,15 @@ export function KycView({ query, result }: { query: KycQuery; result: KycResult 
               </span>
             </div>
 
-            <div className="flex min-h-40 items-center justify-center rounded-lg border border-dashed border-line bg-sunken">
-              <div className="text-center">
-                <FileText className="mx-auto size-8 text-fg-faint" />
-                <div className="mt-2 font-mono text-[12.5px] text-fg-muted">
-                  {detail.file_path.split("/").pop()}
-                </div>
-                <div className="mt-1 text-[12px] text-fg-faint">Önizleme (demo)</div>
-              </div>
+            <div className="flex min-h-40 items-center justify-center overflow-hidden rounded-lg border border-dashed border-line bg-sunken">
+              <KycImage path={detail.file_path} />
             </div>
 
             <DetailRows
               rows={[
                 ["Üye", `@${detail.username}`],
                 ["Belge türü", detail.doc_type],
-                ["Dosya yolu", <code key="p" className="break-all font-mono text-[12px]">{detail.file_path}</code>],
+                ["Dosya", kycFileLabel(detail.file_path)],
                 ["Yüklenme", formatDateTime(detail.created_at)],
                 ["Reddedilme nedeni", detail.reject_reason ?? "—"],
               ]}

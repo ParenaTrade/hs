@@ -25,6 +25,7 @@ import {
   Wallet,
   Zap,
 } from "lucide-react";
+import { KycImage } from "@/components/kyc-image";
 
 interface MemberProfile {
   id: string;
@@ -1281,14 +1282,47 @@ function InviteTab({ member, notify }: { member: MemberProfile; notify: (m: stri
 
 /* ── KYC ──────────────────────────────────────────────────────────── */
 
+interface KycDocItem {
+  id: string;
+  doc_type: string;
+  file_path: string;
+  status: string;
+  reject_reason: string | null;
+  created_at: string;
+  url: string;
+}
+
+const KYC_DOC_STATUS: Record<string, { label: string; cls: string }> = {
+  pending: { label: "İncelemede", cls: "text-[#e8b84b]" },
+  approved: { label: "Onaylandı", cls: "text-[#4ade80]" },
+  rejected: { label: "Reddedildi", cls: "text-[#f87171]" },
+};
+
 function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh: () => void }) {
   const [front, setFront] = useState<File | null>(null);
   const [back, setBack] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [docs, setDocs] = useState<KycDocItem[]>([]);
   const frontRef = useRef<HTMLInputElement>(null);
   const backRef = useRef<HTMLInputElement>(null);
 
   const MAX = 5 * 1024 * 1024; // 5 MB
+
+  /** Gönderilen belgeleri yükle (form altındaki önizleme listesi). */
+  const loadDocs = useCallback(async () => {
+    try {
+      const res = await fetch("/api/member/kyc");
+      if (!res.ok) return;
+      const data = (await res.json()) as { docs?: KycDocItem[] };
+      setDocs(data.docs ?? []);
+    } catch {
+      // liste zorunlu değil — sessiz geç
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDocs();
+  }, [loadDocs]);
 
   function pick(which: "front" | "back", file: File | null) {
     if (!file) return;
@@ -1313,6 +1347,7 @@ function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh:
         setBack(null);
         if (frontRef.current) frontRef.current.value = "";
         if (backRef.current) backRef.current.value = "";
+        void loadDocs();
         onRefresh();
       }
     } catch {
@@ -1361,6 +1396,33 @@ function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh:
       <p className="text-[12px] text-[#7e97bd]">
         Kabul edilen formatlar: JPG, PNG, WEBP · En fazla 5 MB.
       </p>
+
+      {docs.length > 0 && (
+        <div className="space-y-2 border-t border-[#1c3a5e] pt-4">
+          <h3 className="text-[13px] font-semibold text-[#9db4d4]">Gönderilen belgeler</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {docs.map((d) => {
+              const st = KYC_DOC_STATUS[d.status] ?? { label: d.status, cls: "text-[#9db4d4]" };
+              return (
+                <div key={d.id} className="rounded-lg border border-[#1c3a5e] bg-[#0a1a30] p-2">
+                  <KycImage
+                    path={d.file_path}
+                    endpoint="/api/member/kyc/image"
+                    className="h-32 w-full rounded object-contain"
+                  />
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[12px] text-[#9db4d4]">{d.doc_type}</span>
+                    <span className={`text-[11.5px] font-semibold ${st.cls}`}>{st.label}</span>
+                  </div>
+                  {d.status === "rejected" && d.reject_reason && (
+                    <p className="mt-1 text-[11.5px] text-[#f87171]">{d.reject_reason}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1378,18 +1440,43 @@ function FileDrop({
   inputRef: React.RefObject<HTMLInputElement | null>;
   onPick: (f: File | null) => void;
 }) {
+  const [preview, setPreview] = useState<string | null>(null);
+
+  /* Seçilen görselin önizlemesini üret, değişiminde serbest bırak. */
+  useEffect(() => {
+    if (!file) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
   return (
     <div>
       <label className={labelCls} htmlFor={id}>{label}</label>
       <label
         htmlFor={id}
-        className="flex h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[#1c3a5e] bg-[#0a1a30] px-3 text-center transition-colors hover:border-[#33e0f2]"
+        className="flex h-32 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg border-2 border-dashed border-[#1c3a5e] bg-[#0a1a30] px-3 text-center transition-colors hover:border-[#33e0f2]"
       >
-        <IdCard className="size-6 text-[#5f7ba3]" />
-        <span className="text-[12.5px] text-[#9db4d4]">
-          {file ? file.name : "Görsel seçmek için tıklayın"}
-        </span>
-        {file && <span className="text-[11px] text-[#4ade80]">{(file.size / 1024).toFixed(0)} KB</span>}
+        {preview ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- yerel object URL önizleme */}
+            <img src={preview} alt={label} className="h-20 w-full object-contain" />
+            <span className="w-full truncate text-[11.5px] text-[#4ade80]">
+              {file?.name} · {file ? (file.size / 1024).toFixed(0) : 0} KB
+            </span>
+          </>
+        ) : (
+          <>
+            <IdCard className="size-6 text-[#5f7ba3]" />
+            <span className="text-[12.5px] text-[#9db4d4]">
+              {file ? file.name : "Görsel seçmek için tıklayın"}
+            </span>
+            {file && <span className="text-[11px] text-[#4ade80]">{(file.size / 1024).toFixed(0)} KB</span>}
+          </>
+        )}
       </label>
       <input
         id={id}
