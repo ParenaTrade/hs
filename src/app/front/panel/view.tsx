@@ -1298,6 +1298,49 @@ const KYC_DOC_STATUS: Record<string, { label: string; cls: string }> = {
   rejected: { label: "Reddedildi", cls: "text-[#f87171]" },
 };
 
+/**
+ * Görseli tarayıcıda 1600px / JPEG %85'e sıkıştırır.
+ * Sunucuya küçük dosya gider (Vercel istek gövdesi sınırı 4.5 MB).
+ * Çözülemeyen formatlarda (ör. desteklenmeyen HEIC) dosya olduğu gibi
+ * kalır; yön (EXIF) createImageBitmap ile gömülür.
+ */
+async function compressForUpload(file: File): Promise<File> {
+  try {
+    let bmp: ImageBitmap;
+    try {
+      bmp = await createImageBitmap(file, {
+        imageOrientation: "from-image",
+      } as unknown as ImageBitmapOptions);
+    } catch {
+      bmp = await createImageBitmap(file);
+    }
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bmp.close();
+      return file;
+    }
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.85),
+    );
+    if (!blob || blob.size === 0 || blob.size >= file.size) return file;
+    const base = file.name.replace(/\.[^.]+$/, "") || "kyc";
+    return new File([blob], `${base}.jpg`, {
+      type: "image/jpeg",
+      lastModified: Date.now(),
+    });
+  } catch {
+    return file;
+  }
+}
+
 function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh: () => void }) {
   const [front, setFront] = useState<File | null>(null);
   const [back, setBack] = useState<File | null>(null);
@@ -1306,7 +1349,10 @@ function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh:
   const frontRef = useRef<HTMLInputElement>(null);
   const backRef = useRef<HTMLInputElement>(null);
 
-  const MAX = 5 * 1024 * 1024; // 5 MB
+  // Seçim sınırı sıkıştırma öncesi ham dosyadır; gönderim sınırı (4 MB)
+  // Vercel istek gövdesi sınırının (4.5 MB) altında tutulmalıdır.
+  const MAX_PICK = 20 * 1024 * 1024; // 20 MB (ham dosya)
+  const MAX_UPLOAD = 4 * 1024 * 1024; // 4 MB (sıkıştırılmış — tek ve toplam)
 
   /** Gönderilen belgeleri yükle (form altındaki önizleme listesi). */
   const loadDocs = useCallback(async () => {
@@ -1327,7 +1373,7 @@ function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh:
   function pick(which: "front" | "back", file: File | null) {
     if (!file) return;
     if (!file.type.startsWith("image/")) return notify("Yalnızca görsel dosyası yükleyin.");
-    if (file.size > MAX) return notify("Dosya en fazla 5 MB olabilir.");
+    if (file.size > MAX_PICK) return notify("Dosya en fazla 20 MB olabilir.");
     if (which === "front") setFront(file);
     else setBack(file);
   }
@@ -1336,10 +1382,24 @@ function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh:
     if (!front || !back) return notify("Kimlik ön ve arka yüzünü yükleyin.");
     setBusy(true);
     try {
+      // Görselleri göndermeden önce sıkıştır (platform gövde sınırı 4.5 MB).
+      const [cf, cb] = await Promise.all([
+        compressForUpload(front),
+        compressForUpload(back),
+      ]);
+      if (cf.size > MAX_UPLOAD || cb.size > MAX_UPLOAD) {
+        return notify("Her dosya en fazla 4 MB olabilir — daha küçük bir fotoğraf deneyin.");
+      }
+      if (cf.size + cb.size > MAX_UPLOAD) {
+        return notify("Toplam dosya boyutu en fazla 4 MB olabilir — daha küçük görseller deneyin.");
+      }
       const fd = new FormData();
-      fd.append("front", front);
-      fd.append("back", back);
+      fd.append("front", cf);
+      fd.append("back", cb);
       const res = await fetch("/api/member/kyc", { method: "POST", body: fd });
+      if (res.status === 413) {
+        return notify("Dosyalar çok büyük — daha küçük bir fotoğraf deneyin.");
+      }
       const data = await res.json();
       notify(res.ok ? data.message ?? "Belgeleriniz incelemeye alındı." : data.error);
       if (res.ok) {
@@ -1394,7 +1454,8 @@ function KycTab({ notify, onRefresh }: { notify: (m: string) => void; onRefresh:
       </button>
 
       <p className="text-[12px] text-[#7e97bd]">
-        Kabul edilen formatlar: JPG, PNG, WEBP · En fazla 5 MB.
+        Kabul edilen formatlar: JPG, PNG, WEBP, HEIC · Görseller gönderilmeden önce
+        otomatik sıkıştırılır (toplam en fazla 4 MB).
       </p>
 
       {docs.length > 0 && (

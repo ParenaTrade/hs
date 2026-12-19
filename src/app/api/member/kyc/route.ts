@@ -16,7 +16,8 @@ import { KYC_BUCKET, kycImageUrl } from "@/lib/kyc";
  * GET: Üyenin kendi belgeleri (önizleme URL'i ile birlikte).
  */
 
-const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE = 4 * 1024 * 1024; // 4 MB — tek dosya
+const MAX_TOTAL = 4 * 1024 * 1024; // 4 MB — istek toplamı (Vercel sınırı 4.5 MB)
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
 
 const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
@@ -80,11 +81,14 @@ export async function POST(req: Request) {
   if (!(front instanceof File) || !(back instanceof File)) {
     return err("Kimlik ön ve arka yüzünü yükleyin.");
   }
+  let total = 0;
   for (const f of [front, back]) {
     if (f.size === 0) return err("Boş dosya yüklenemez.");
-    if (f.size > MAX_BYTES) return err("Dosya en fazla 5 MB olabilir.");
+    if (f.size > MAX_FILE) return err("Her dosya en fazla 4 MB olabilir.");
     if (!ACCEPTED.includes(f.type)) return err("Yalnızca JPG, PNG, WEBP veya HEIC yükleyin.");
+    total += f.size;
   }
+  if (total > MAX_TOTAL) return err("Toplam dosya boyutu en fazla 4 MB olabilir.");
 
   const db = createServiceClient();
   if (!db) return err("Sunucu yapılandırması eksik.", 500);
