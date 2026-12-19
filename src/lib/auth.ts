@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
+import { io } from "next/cache";
 import { createServiceClient } from "@/lib/supabase";
 
 const COOKIE = "backoffice-session";
@@ -75,6 +76,10 @@ export function decodeSession(token: string | undefined): SessionPayload | null 
 
 export async function getSession(): Promise<SessionPayload | null> {
   const store = await cookies();
+  // cookies() sonrası decodeSession içindeki Date.now() (exp kontrolü)
+  // prerender/prefetch sırasında "unstable value" hatası verir — io() ile
+  // istek anına ertelenir (Next Cache Components kuralı).
+  await io();
   const payload = decodeSession(store.get(COOKIE)?.value);
   if (!payload) return null;
   // sid taşıyan oturumlarda Gerçekten kapatılmış mı? (Güvenlik sayfasındaki

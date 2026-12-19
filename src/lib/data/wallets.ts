@@ -10,6 +10,7 @@ import {
   type PageSlice,
 } from "./demo";
 import { createServiceClient } from "@/lib/supabase";
+import { io } from "next/cache";
 
 /**
  * Cüzdanlar (/wallets) veri katmanı — TRON cüzdan listesi.
@@ -77,6 +78,9 @@ interface MemberWalletRow {
 }
 
 export async function getWallets(q: WalletQuery): Promise<WalletResult> {
+  // Prerender'da fetch prerender bitiminde reddedilir — io() ile istek
+  // anına ertelenir (Cache Components kuralı); demo veriye düşüş kalkar.
+  await io();
   const db = createServiceClient();
 
   if (db) {

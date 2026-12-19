@@ -10,6 +10,7 @@ import {
   type PageSlice,
 } from "./demo";
 import { createServiceClient } from "@/lib/supabase";
+import { io } from "next/cache";
 
 /**
  * Destek Talepleri (/support) veri katmanı.
@@ -119,6 +120,9 @@ const userName = (m: TicketRow["members"]): string =>
   m ? (Array.isArray(m) ? (m[0]?.username ?? "—") : m.username) : "—";
 
 export async function getSupport(q: SupportQuery): Promise<SupportResult> {
+  // Prerender'da fetch prerender bitiminde reddedilir — io() ile istek
+  // anına ertelenir (Cache Components kuralı).
+  await io();
   const db = createServiceClient();
 
   if (db) {

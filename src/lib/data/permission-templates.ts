@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase";
+import { io } from "next/cache";
 
 /**
  * Yetki Şablonları (/permission-templates) veri katmanı.
@@ -44,6 +45,9 @@ export async function getPermissionTemplates(): Promise<{
   rows: PermissionTemplate[];
   isDemo: boolean;
 }> {
+  // Prerender'da fetch prerender bitiminde reddedilir — io() ile istek
+  // anına ertelenir (Cache Components kuralı).
+  await io();
   const db = createServiceClient();
   if (db) {
     try {
